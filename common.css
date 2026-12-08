@@ -83,3 +83,8 @@ select{width:100%;font-size:16px;padding:8px;border:1px solid #c8ced8;border-rad
 .sub>.form{background:#fff;border:1px solid #e0e4ea;border-radius:10px;margin:6px 0}
 .gtoggle{display:block;border:0;background:none;color:#2563eb;font-size:12px;padding:6px 0 2px;cursor:pointer}
 input[readonly]{background:#eef1f5;color:#556}
+input:disabled{background:#eef1f5;color:#556;opacity:1}
+.head .name{flex:1 1 0;min-width:0}
+.head .time,.sub .head .time{height:auto;min-height:16px;white-space:normal}
+.head .time em{display:block;text-align:center;font-style:normal;color:#2563eb}
+.sub .head .time{min-height:13px}
