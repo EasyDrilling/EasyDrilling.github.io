@@ -114,13 +114,20 @@ function lastDepth(id){
 function lastTo(id){
   let end = (state.meta.start || '').slice(11, 16);
   const inner = new Set(planOf().flatMap(s => s.items).filter(i => i.group).flatMap(g => g.items.flatMap(i => under(i.id))));
+  const ends = {}; // последняя операция интервала -> его «по»
+  planOf().flatMap(s => s.items).filter(i => i.group).forEach(g => {
+    const to = state.groups?.[g.items[0].id]?.to;
+    if (to) ends[g.items.flatMap(i => under(i.id)).at(-1)] = to;
+  });
   for (const op of allOps()) {
     if (op.id === id) break;
     end = state.groups?.[op.id]?.from || end;
     const f = state.facts[op.id];
-    if (!f) continue;
-    if (f.to && !inner.has(op.id)) end = f.to;
-    else if (end) end = toTime(toMin(end) + Math.round(f.hours * 60));
+    if (f) {
+      if (f.to && !inner.has(op.id)) end = f.to;
+      else if (end) end = toTime(toMin(end) + Math.round(f.hours * 60));
+    }
+    end = ends[op.id] || end;
   }
   return end;
 }
@@ -165,7 +172,7 @@ function row(op, inner){
      ${inner ? '' : `<label>с<input name="from" type="time" value="${esc(f?.from || lastTo(op.id))}"></label>
      <label>по<input name="to" type="time" value="${esc(f?.to)}"></label>
      <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(f?.depth || (f ? '' : lastDepth(op.id)))}"></label>`}
-     <label>Дата<input name="date" type="date" value="${esc(f?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
+     ${inner ? '' : `<label>Дата<input name="date" type="date" value="${esc(f?.date || new Date().toLocaleDateString('sv-SE'))}"></label>`}
      <label class="wide">Примечание<textarea name="note" rows="3">${esc(f?.note)}</textarea></label>
     </div>
     <div class="hint" ${inner || f?.from || lastTo(op.id) ? 'hidden' : ''}>Чтобы «по» посчиталось само, впиши время «с».</div>
@@ -180,14 +187,8 @@ function row(op, inner){
     </div></form>`;
   return html + '</div>';
 }
-// интервал бурения: «с» и забой задаются на нём, продолжительность складывается из операций внутри
-const stamp = d => d.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}).replace(',', '');
-function period(g, fact){
-  if (!g?.from) return 'время не задано';
-  if (!g.date) return `${g.from} – ${toTime(toMin(g.from) + Math.round(fact * 60))}`;
-  const start = new Date(g.date + 'T' + g.from);
-  return stamp(start) + ' – ' + (fact ? stamp(new Date(start.getTime() + Math.round(fact * 60) * 60000)) : '…');
-}
+// интервал бурения: карточка как у всех, но факт складывается из операций внутри
+const endOf = (from, h) => from && h ? toTime(toMin(from) + Math.round(h * 60)) : '';
 function groupCard(g, withExtra){
   const first = g.items[0].id, key = db.current + first, saved = state.groups?.[first];
   const facts = g.items.flatMap(i => under(i.id)).map(id => state.facts[id]).filter(Boolean);
@@ -195,25 +196,29 @@ function groupCard(g, withExtra){
   const depth = saved?.depth || Math.max(0, ...facts.map(f => f.depth || 0));
   const done = g.items.every(i => state.facts[i.id]?.done);
   const cls = !facts.length ? '' : fact > g.plan + 0.005 ? 'over' : done ? 'done' : 'work';
-  const open = !closed.has(key);
-  let html = `<div class="op group ${cls}"><button type="button" class="head" data-group="${esc(key)}" aria-expanded="${open}">
-    <span class="name"><span class="time">${open ? '▼' : '▶'} <b>${esc(period(saved, fact))}</b></span>${esc(g.group)}</span>
+  const to = saved?.to || endOf(saved?.from, fact);
+  let html = `<div class="op group ${cls}"><button type="button" class="head" data-open="g${esc(first)}">
+    <span class="name"><span class="time">${saved?.date ? '<b>' + esc(saved.date.split('-').reverse().slice(0,2).join('.')) + '</b>' : ''}${saved?.from || to ? `<span>${esc(saved?.from) || '…'} – ${esc(to) || '…'}</span>` : ''}</span>${esc(g.group)}</span>
     <span class="num"><i>план</i>${fmt(g.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${facts.length && !done ? 'в работе' : 'факт'}</i>${facts.length ? fmt(fact) : '—'}</span>
     <span class="num"><i>забой</i>${esc(depth || '—')}</span></button>`;
-  if (open) {
-    html += '<div class="sub">';
-    if (openId === 'g' + first) html += `<form class="form" data-gform="${esc(first)}">
+  if (saved?.note) html += `<div class="note">${esc(saved.note)}</div>`;
+  if (openId === 'g' + first) {
+    const from = saved?.from || lastTo(first);
+    html += `<form class="form" data-gform="${esc(first)}" data-fact="${fact}" ${saved?.to ? 'data-manual="1"' : ''}>
       <div class="grid">
-       <label>Дата начала<input name="date" type="date" value="${esc(saved?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
-       <label>с<input name="from" type="time" value="${esc(saved?.from || lastTo(first))}"></label>
+       <label>Факт, часов (из операций внутри)<input value="${fmt(fact)}" readonly></label>
+       <label>с<input name="from" type="time" value="${esc(from)}"></label>
+       <label>по<input name="to" type="time" value="${esc(saved?.to || endOf(from, fact))}"></label>
        <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(depth || lastDepth(first))}"></label>
+       <label>Дата<input name="date" type="date" value="${esc(saved?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
+       <label class="wide">Примечание<textarea name="note" rows="3">${esc(saved?.note)}</textarea></label>
       </div>
-      <div class="small">«по» = «с» плюс часы операций внутри (${fmt(fact)} ч)</div>
-      <div class="actions"><button class="main">Сохранить</button><button type="button" data-gedit="${esc(first)}">Отмена</button></div></form>`;
-    else html += `<button type="button" class="gedit" data-gedit="${esc(first)}">Время «с» и забой</button>`;
-    html += g.items.map(i => withExtra(i, true)).join('') + '</div>';
+      <div class="actions"><button class="main">Сохранить</button><button type="button" data-gclear="${esc(first)}">Очистить</button></div></form>`;
   }
+  const open = !closed.has(key);
+  html += `<div class="sub"><button type="button" class="gtoggle" data-group="${esc(key)}" aria-expanded="${open}">${open ? '▼ Свернуть операции' : '▶ Показать операции'}</button>` +
+    (open ? g.items.map(i => withExtra(i, true)).join('') : '') + '</div>';
   return html + '</div>';
 }
 function render(){
@@ -241,7 +246,7 @@ $('nav').addEventListener('click', e => { if (e.target.tagName === 'A') document
 $('#journal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.group) { closed.has(b.dataset.group) ? closed.delete(b.dataset.group) : closed.add(b.dataset.group); render(); }
-  else if (b.dataset.gedit) { openId = openId === 'g' + b.dataset.gedit ? null : 'g' + b.dataset.gedit; render(); }
+  else if (b.dataset.gclear) { if (confirm('Очистить время, забой и примечание бурения?')) { delete state.groups?.[b.dataset.gclear]; openId = null; store(); render(); } }
   else if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
   else if (b.dataset.npvAdd) b.form.querySelector('.npvs').insertAdjacentHTML('beforeend', npvRow());
   else if (b.dataset.npvDel) b.closest('.npv').remove();
@@ -264,6 +269,11 @@ $('#journal').addEventListener('click', e => {
   }
 });
 $('#journal').addEventListener('input', e => {
+  const g = e.target.form;
+  if (g?.dataset.gform) { // «по» считается от «с», пока его не поправили вручную
+    if (e.target.name === 'to') g.dataset.manual = g.to.value ? '1' : '';
+    if (e.target.name === 'from' && !g.dataset.manual) g.to.value = endOf(g.from.value, +g.dataset.fact);
+  }
   if (e.target.form?.dataset.id && ['hours','from','to'].includes(e.target.name)) {
     recalc(e.target.form, e.target.name);
     e.target.form.querySelector('.hint').hidden = !e.target.form.from || !!e.target.form.from.value;
@@ -275,7 +285,7 @@ $('#journal').addEventListener('submit', e => {
   const metres = v => parseFloat(String(v).replace(',', '.')) || 0;
   if (f.dataset.gform) {
     const first = f.dataset.gform;
-    (state.groups ??= {})[first] = {date:f.date.value, from:f.from.value, depth:metres(f.depth.value)};
+    (state.groups ??= {})[first] = {date:f.date.value, from:f.from.value, to:f.dataset.manual ? f.to.value : '', depth:metres(f.depth.value), note:f.note.value.trim()};
     // забой теперь один на весь интервал
     planOf().flatMap(s => s.items).find(i => i.group && i.items[0].id === first).items.flatMap(i => under(i.id))
       .forEach(id => { if (state.facts[id]) state.facts[id].depth = 0; });
@@ -292,7 +302,7 @@ $('#journal').addEventListener('submit', e => {
   }
   if (npv.reduce((a, n) => a + n.hours, 0) > h + 0.005) { alert('НПВ больше, чем часы факта'); return; }
   state.facts[f.dataset.id] = {npv, hours:h, done:e.submitter?.value !== 'work',
-    depth:metres(f.depth?.value || ''), from:f.from?.value || '', to:f.to?.value || '', date:f.date.value, note:f.note.value.trim()};
+    depth:metres(f.depth?.value || ''), from:f.from?.value || '', to:f.to?.value || '', date:f.date?.value || '', note:f.note.value.trim()};
   openId = null; store(); render();
 });
 $('#save').onclick = () => {
@@ -324,7 +334,7 @@ function clean(file){
     npv:(f.npv || []).map(n => ({type:NPV.includes(n.type) ? n.type : NPV[0], hours:num(n.hours), who:str(n.who), reason:str(n.reason)}))};
   const extra = file.extra.map(x => ({id:id(x.id), after:id(x.after), name:str(x.name)}));
   const groups = {};
-  for (const [k, g] of Object.entries(file.groups || {})) groups[id(k)] = {date:str(g.date), from:str(g.from), depth:num(g.depth)};
+  for (const [k, g] of Object.entries(file.groups || {})) groups[id(k)] = {date:str(g.date), from:str(g.from), to:str(g.to), depth:num(g.depth), note:str(g.note)};
   return {meta, plan, facts, extra, groups};
 }
 $('#file').onchange = async e => {
