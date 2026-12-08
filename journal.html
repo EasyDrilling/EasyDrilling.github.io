@@ -16,27 +16,39 @@
  <div id="links"></div>
  <hr>
  <a href="index2.html">Калькулятор</a>
- <a href="index.html">Старая таблица плана</a>
+ <a href="index.html">Старая таблица №14120</a>
  <hr>
  <button type="button" id="save">Сохранить копию в файл</button>
  <button type="button" id="load">Загрузить из файла</button>
+ <button type="button" id="remove">Убрать эту скважину</button>
  <input type="file" id="file" accept=".json" hidden>
 </nav>
 <main id="top">
- <div class="card grid">
-  <label>Месторождение<input data-meta="field"></label>
-  <label>Скважина №<input data-meta="well"></label>
-  <label>Заказчик<input data-meta="client"></label>
-  <label>Начало работ<input data-meta="start" type="datetime-local"></label>
- </div>
+ <div class="wells" id="wells"></div>
+ <div class="card grid" id="head"></div>
  <div class="card grid" id="summary"></div>
  <div id="journal"></div>
 </main>
 <script>
 const PLAN = [{"title":"ВМР","total":24.0,"items":[{"id":"p1","name":"ВМР (норма 22 ч)","depth":0.0,"plan":24.0}]},{"title":"Секция 245 мм","total":22.64,"items":[{"id":"p2","name":"Сборка КНБК с долото+КЛС","depth":0.0,"plan":1.0},{"group":"Бурение 0-62 (Мех. скор план 15м/ч), рейсовая 6,7 м/ч","depth":66.0,"plan":9.83,"items":[{"id":"p3","name":"Механическое бурение","depth":66.0,"plan":4.4},{"id":"p4","name":"Проработка с промывкой перед наращиванием","depth":66.0,"plan":1.72},{"id":"p5","name":"Снятие замера","depth":66.0,"plan":0.0},{"id":"p6","name":"Наращивание со сборкой УБТ-165, ТБТ-127 с мостков и СБТ-102","depth":66.0,"plan":2.29},{"id":"p7","name":"Промывка выход на режим перед бурением","depth":66.0,"plan":1.43}]},{"id":"p8","name":"Промывка на ГР","depth":66.0,"plan":0.8},{"id":"p9","name":"Шаблонировка в инт. 66-10-66 м.","depth":66.0,"plan":0.51},{"id":"p10","name":"Подъем КНБК","depth":66.0,"plan":0.5},{"id":"p11","name":"Разборка КНБК (выброс на мостки без разборки)","depth":66.0,"plan":0.5},{"id":"p12","name":"ПЗР к спуску ОК-245мм","depth":66.0,"plan":0.5},{"id":"p13","name":"Спуск ОК 245мм","depth":66.0,"plan":1.5},{"id":"p14","name":"Промывка перед цементированием, ПЗР к цементированию во время промывке","depth":66.0,"plan":0.5},{"id":"p15","name":"Цементирование ОК 245 мм","depth":66.0,"plan":1.0},{"id":"p16","name":"ОЗЦ.( оборудование устья скважины)","depth":66.0,"plan":6.0}]},{"title":"Секция 178 мм","total":47.39,"items":[{"id":"p17","name":"Сборка КНБК (дол+ВЗД+ТС)","depth":66.0,"plan":3.0},{"id":"p18","name":"Спуск КНБК","depth":66.0,"plan":0.5},{"id":"p19","name":"Разбуривание цем.стакана в колонне","depth":66.0,"plan":1.0},{"id":"p20","name":"Разбуривание башмака колонны + продувка","depth":66.0,"plan":0.8},{"group":"Бурение на ЕВС 62-330 м (Мех. скор план 85м/ч), рейсовая 16,13м/ч","depth":326.0,"plan":16.12,"items":[{"id":"p21","name":"Механическое бурение","depth":326.0,"plan":3.06},{"id":"p22","name":"Проработка с промывкой перед наращиванием","depth":326.0,"plan":3.35},{"id":"p23","name":"Снятие замера","depth":326.0,"plan":2.24},{"id":"p24","name":"Наращивание со сборкой УБТ-165, ТБТ-127 с мостков и СБТ-102","depth":326.0,"plan":5.59},{"id":"p25","name":"Промывка выход на режим перед бурением","depth":326.0,"plan":1.88}]},{"id":"p26","name":"Промывка. Замена V на б/у ПКР 1,15 г/см3 + промывка 2 цикла + продувка","depth":326.0,"plan":2.0},{"id":"p27","name":"Шаблонировка в инт 330-100-330м. (по согласованию)","depth":326.0,"plan":1.97},{"id":"p28","name":"Подъем КНБК + выброс УБТ-165 на мостки","depth":326.0,"plan":2.5},{"id":"p29","name":"Разборка КНБК","depth":326.0,"plan":1.0},{"id":"p30","name":"ГИС: АКЦ,ГГК направления ин-л 0-62м","depth":326.0,"plan":2.5},{"id":"p31","name":"ПЗР к спуску ОК-178мм","depth":326.0,"plan":1.0},{"id":"p32","name":"Спуск ОК 178мм","depth":326.0,"plan":4.0},{"id":"p33","name":"Промывка перед цементированием, ПЗР во время промывки + продувка","depth":326.0,"plan":1.5},{"id":"p34","name":"Цементирование ОК 178 мм","depth":326.0,"plan":2.0},{"id":"p35","name":"Монтаж ПВО.","depth":326.0,"plan":6.0},{"id":"p36","name":"Опрессовка ПВО (ППГ) + совместно с выкидными линиями после первичного монтажа + продувка","depth":326.0,"plan":1.5}]},{"title":"Секция 114 мм","total":151.93,"items":[{"id":"p37","name":"Сборка КНБК с телесистемой","depth":326.0,"plan":4.0},{"id":"p38","name":"Спуск КНБК со сборкой СБТ-127 с мостков","depth":326.0,"plan":2.0},{"id":"p39","name":"Разбуривание цем.стакана в колонне","depth":326.0,"plan":1.0},{"id":"p40","name":"Разбуривание башмака колонны","depth":326.0,"plan":0.7},{"group":"Бурение 326-810м (Мех. скор план 38 м/ч) на ЕВС, Рейсовая 14,7м/ч","depth":810.0,"plan":32.89,"items":[{"id":"p41","name":"Механическое бурение","depth":810.0,"plan":12.74},{"id":"p42","name":"Проработка с промывкой перед наращиванием","depth":810.0,"plan":6.25},{"id":"p43","name":"Снятие замера","depth":810.0,"plan":4.16},{"id":"p44","name":"Наращивание со сборкой СБТ-102","depth":810.0,"plan":6.25},{"id":"p45","name":"Промывка выход на режим перед бурением","depth":810.0,"plan":3.5}]},{"id":"p46","name":"Перевод скважины на раствор ПКР- ρ=1060±30кг/м3.","depth":810.0,"plan":0.5},{"group":"Бурение 810-1120м (Мех. скор план 25м/ч) на ПКР ρ=1060±30кг/м3, Рейсовая 11,6м/ч","depth":1120.0,"plan":26.71,"items":[{"id":"p47","name":"Механическое бурение","depth":1120.0,"plan":12.4},{"id":"p48","name":"Проработка с промывкой перед наращиванием","depth":1120.0,"plan":5.37},{"id":"p49","name":"Снятие замера","depth":1120.0,"plan":2.67},{"id":"p50","name":"Наращивание со сборкой СБТ-102","depth":1120.0,"plan":4.03},{"id":"p51","name":"Промывка выход на режим перед бурением","depth":1120.0,"plan":2.24}]},{"group":"Бурение 1120-1185м (Мех. скор план 20м/ч) на ПКР 1,14-1,16г/см3, Рейсовая 10,4м/ч","depth":1185.0,"plan":6.25,"items":[{"id":"p52","name":"Механическое бурение","depth":1185.0,"plan":3.25},{"id":"p53","name":"Проработка с промывкой перед наращиванием","depth":1185.0,"plan":1.13},{"id":"p54","name":"Снятие замера","depth":1185.0,"plan":0.56},{"id":"p55","name":"Наращивание со сборкой СБТ-102","depth":1185.0,"plan":0.85},{"id":"p56","name":"Промывка выход на режим перед бурением","depth":1185.0,"plan":0.47}]},{"id":"p57","name":"Промывка перед подъемом + прокачка ВУС","depth":1185.0,"plan":2.0},{"id":"p58","name":"Шаблонировка в инт. 1185-827-1185м","depth":1185.0,"plan":2.74},{"id":"p59","name":"Промывка. Установка св. БР 1,20 гр/см3 утяжленой/смазывающей пачки","depth":1185.0,"plan":2.0},{"id":"p60","name":"Подъем КНБК","depth":1185.0,"plan":5.71},{"id":"p61","name":"Разборка КНБК","depth":1185.0,"plan":2.0},{"id":"p62","name":"ГИС:Окончательный каротаж","depth":1185.0,"plan":24.0},{"id":"p63","name":"ПР к спуску обсадной колонны","depth":1185.0,"plan":1.0},{"id":"p64","name":"Спуск обсадной колонны 114мм","depth":1185.0,"plan":8.61},{"id":"p65","name":"Промежуточные промывки при спуске э\\к 114мм","depth":1185.0,"plan":2.0},{"id":"p66","name":"Промывка, подгонка","depth":1185.0,"plan":2.0},{"id":"p67","name":"ПР к цементажу","depth":1185.0,"plan":1.0},{"id":"p68","name":"Цементирование ОК-114мм","depth":1185.0,"plan":4.5},{"id":"p69","name":"ПЗР к выбросу (бурение доп шурфа)","depth":1185.0,"plan":2.0},{"id":"p70","name":"Выброс БИ черед доп. шурф","depth":1185.0,"plan":13.31},{"id":"p71","name":"Демонтаж ПВО","depth":1185.0,"plan":4.0},{"id":"p72","name":"Монтаж ОКО","depth":1185.0,"plan":1.0}]}];
-const KEY = 'drillingJournal.v1';
-let state = {meta:{field:'Кузайкинское',well:'14120',client:'Татойлгаз',start:''}, facts:{}, extra:[]};
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) state = s; } catch(e) {}
+const KEY = 'drillingJournal.v2';
+const HOME = {field:'Кузайкинское', well:'14120', client:'Татойлгаз', start:''}; // скважина, зашитая в страницу
+const NPV = ['ННВ','Ремонты','Браки','Инциденты','ГО','Аварии','Простои','Скрытый простой'];
+const wellKey = m => m.well + '|' + m.field;
+const TEST = {"meta":{"field":"Аксютинское","well":"43а","client":"Русланойл","start":"2026-11-21T00:00"},"plan":[{"title":"Подготовительные работы","items":[{"id":"r16","name":"Работы по отключения продуктивного пласта (промывка, подъем НКТ, д-ж ОКО, сварочные работы, ПЗР к ГИС, ГИС прихватопределитель, ВПШ)","depth":1280.0,"plan":36.0},{"id":"r17","name":"Сборка: УВУ-168 с центратором d=138мм+БРП-114+СБТ-102мм","depth":1280.0,"plan":1.0},{"id":"r18","name":"Спуск КНБК с сборкой СБТ-102 с мостков. 1280м.","depth":1280.0,"plan":8.53},{"id":"r19","name":"Резка ОК-168мм.","depth":1280.0,"plan":10.0},{"id":"r20","name":"Промывка.","depth":1280.0,"plan":2.0},{"id":"r21","name":"Подъем СБТ-102 за палец 200м. Остальное с выбросом на приемные мостки.","depth":1280.0,"plan":12.8},{"id":"r22","name":"Извлечение ОК-168мм 1280м.","depth":1280.0,"plan":19.8},{"id":"r23","name":"Спуск ОКБТ СБТ-102мм - 200м (из-за пальца). Сборка СБТ-114мм 1080м (с мостков)","depth":1280.0,"plan":8.53},{"id":"r24","name":"УЦМ в инт. 1280-1190м","depth":1280.0,"plan":4.0},{"id":"r25","name":"ОЗЦ. Спуск ОКБТ на определение головы цем. моста.","depth":1280.0,"plan":8.0},{"id":"r26","name":"Подъём СБТ-114мм за палец. Выброс СБТ-102мм на приемные мостки.","depth":1280.0,"plan":11.0},{"id":"r27","name":"М-ж ПВО (схема ОП-5)","depth":1280.0,"plan":24.0}],"total":145.66},{"title":"Секция 168 мм (Э/К)","items":[{"id":"r29","name":"Сборка КНБК с телесистемой (PDC 215,9 + ВЗД МВР-176 1°37``)","depth":1220.0,"plan":4.0},{"id":"r30","name":"Спуск КНБК сбт -114мм + 200м с набором с приемных мостков.","depth":1220.0,"plan":6.31},{"id":"r31","name":"Спуск с промывкой за 50м до головы ЦМ в режиме срезки1170-1220м.","depth":1220.0,"plan":3.0},{"id":"r32","name":"Наработка желоба, Time Drilling отход от материнского ствола 1220-1240м.","depth":1220.0,"plan":11.36},{"group":"Бурение на ЕВС в инт. 1220-2014м (Мех. скор план 25 м/ч). Рейсовая 10,82 м/ч За 20м. до Тульского горизонта (1730м А.О.)","depth":2014,"items":[{"id":"r34","name":"Механическое бурение","depth":2014,"plan":31.76},{"id":"r35","name":"Снятие замера","depth":2014,"plan":14.7},{"id":"r36","name":"Наращивание","depth":2014,"plan":12.17},{"id":"r37","name":"Проработка с промывкой перед наращиванием","depth":2014,"plan":10.29},{"id":"r38","name":"Промывка выход на режим перед бурением","depth":2014,"plan":4.41}],"plan":73.33},{"id":"r39","name":"Промывка, прокачка ВУС","depth":2014.0,"plan":2.0},{"id":"r40","name":"ГДИ+продувка","depth":2014.0,"plan":1.5},{"id":"r41","name":"Подъём КНБК.","depth":2014.0,"plan":10.42},{"id":"r42","name":"Разборка КНБК.","depth":2014.0,"plan":4.0},{"id":"r43","name":"Спуск ОКБТ в инт. 0-2014м","depth":2014.0,"plan":10.42},{"id":"r44","name":"ИЗП","depth":2014.0,"plan":24.0},{"id":"r45","name":"Подъем ОКБТ в инт. 2014-0м","depth":2014.0,"plan":6.88},{"id":"r46","name":"Сборка РКНБК","depth":2014.0,"plan":2.0},{"id":"r47","name":"Спуск РКНБК","depth":2014.0,"plan":10.42},{"id":"r48","name":"Спуск РКНБК на очистку, с пром. промывками каждые 600м 1цикл (каждые 300м прокачка по 2м3)","depth":2014.0,"plan":10.07},{"id":"r49","name":"Промывка на забое + продувка","depth":2014.0,"plan":2.5},{"id":"r50","name":"Подъем РКНБК до гл. 1240м","depth":2014.0,"plan":3.57},{"id":"r51","name":"ГДИ + продувка","depth":2014.0,"plan":1.5},{"id":"r52","name":"Спуск РКНБК до гл. 2014м","depth":2014.0,"plan":3.57},{"id":"r53","name":"Промывка (замена V скв. на KCL 1,2г/см3)","depth":2014.0,"plan":2.0},{"group":"Бурение на БР 1,18г/см3 в инт. 2014-2174м (Мех. скор план 15 м/ч)","depth":2174,"items":[{"id":"r55","name":"Механическое бурение","depth":2174,"plan":10.67},{"id":"r56","name":"Снятие замера","depth":2174,"plan":3.56},{"id":"r57","name":"Наращивание","depth":2174,"plan":2.37},{"id":"r58","name":"Проработка с промывкой перед наращиванием","depth":2174,"plan":2.07},{"id":"r59","name":"Промывка выход на режим перед бурением","depth":2174,"plan":0.89}],"plan":19.56},{"id":"r60","name":"Промывка, прокачка тандемной пачки + продувка","depth":2174.0,"plan":2.5},{"id":"r61","name":"Шаблонировка в инт. 2174-1914-2174м.","depth":2174.0,"plan":2.28},{"id":"r62","name":"Подъем КНБК","depth":2174.0,"plan":11.25},{"id":"r63","name":"Разборка КНБК","depth":2174.0,"plan":1.0},{"id":"r64","name":"Окончательный каротаж","depth":2174.0,"plan":24.0},{"id":"r65","name":"Сборка РКНБК на шаблонировку.","depth":2174.0,"plan":1.0},{"id":"r66","name":"Спуск РКНБК на шаблонировку.","depth":2174.0,"plan":11.25},{"id":"r67","name":"Промывка на забое. Уст. силикатной ванны. Подъем РКНБК в инт. 2174-1885м. Промывка (срезка). Шаблонировка в инт. 1885-1500-2174м (шаблонировка на время реагирования силикатной пачки). Промывка вымов силикатной пачки.","depth":2174.0,"plan":10.2},{"id":"r68","name":"Подъем КНБК с выбросом БИ на приемные мостки.","depth":2174.0,"plan":15.0},{"id":"r69","name":"Разборка РКНБК","depth":2174.0,"plan":1.0},{"id":"r70","name":"ПЗР к спуску ОК-168мм","depth":2174.0,"plan":1.0},{"id":"r71","name":"Спуск ОК-168мм","depth":2174.0,"plan":21.74},{"id":"r72","name":"Промежуточные промывки на гл. 930м,1560м. + продувка","depth":2174.0,"plan":2.5},{"id":"r73","name":"Промывка на забое","depth":2174.0,"plan":2.0},{"id":"r74","name":"ПЗР к цементажу","depth":2174.0,"plan":1.0},{"id":"r75","name":"Цементаж (согл. плана работ)","depth":2174.0,"plan":4.0},{"id":"r76","name":"ОЗЦ (время ОЗЦ по плану работ на цементирование, по факту)","depth":2174.0,"plan":4.0},{"id":"r77","name":"Демонтаж ПВО","depth":2174.0,"plan":5.0},{"id":"r78","name":"Монтаж ФА","depth":2174.0,"plan":2.0},{"id":"r79","name":"Опрессовка ФА совместно с Э/К и хвостовиком","depth":2174.0,"plan":1.0}],"total":336.13}],"facts":{"r16":{"hours":36.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r17":{"hours":1.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r18":{"hours":7.85,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r19":{"hours":3.15,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r20":{"hours":1.7,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r21":{"hours":17.8,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[{"type":"Ремонты","hours":5.0,"who":"","reason":""}]},"r22":{"hours":21.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":1.2,"who":"","reason":""}]},"r23":{"hours":8.5,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r24":{"hours":4.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r25":{"hours":8.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r26":{"hours":11.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r27":{"hours":45.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":21.0,"who":"","reason":""}]},"r29":{"hours":4.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r30":{"hours":15.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":8.69,"who":"","reason":""}]},"r31":{"hours":7.01,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":4.0,"who":"","reason":""}]},"r32":{"hours":0.0,"done":true,"depth":0,"from":"","to":"","date":"","note":"","npv":[]},"r34":{"hours":191.24,"done":false,"depth":1683.0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":1.0,"who":"","reason":""},{"type":"ГО","hours":171.47,"who":"","reason":""}]},"r35":{"hours":8.55,"done":false,"depth":1683.0,"from":"","to":"","date":"","note":"","npv":[]},"r36":{"hours":7.1,"done":false,"depth":1683.0,"from":"","to":"","date":"","note":"","npv":[]},"r37":{"hours":7.53,"done":false,"depth":1683.0,"from":"","to":"","date":"","note":"","npv":[{"type":"ННВ","hours":1.53,"who":"","reason":""}]},"r38":{"hours":2.58,"done":false,"depth":1683.0,"from":"","to":"","date":"","note":"","npv":[]}}}; // тестовая скважина №43а
+const BUILTIN = {[wellKey(HOME)]:PLAN, [wellKey(TEST.meta)]:TEST.plan};
+let db = null;
+try { db = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
+if (!db) {
+  let old = null; // записи из прошлой версии журнала переносим, старую копию не трогаем
+  try { old = JSON.parse(localStorage.getItem('drillingJournal.v1')); } catch(e) {}
+  db = {current:wellKey(HOME), wells:{}};
+  db.wells[db.current] = {meta:{...HOME, start:old?.meta?.start || ''}, plan:null, facts:old?.facts || {}, extra:old?.extra || []};
+}
+// тестовую добавляем один раз; уже загруженную из файла не трогаем
+db.wells[wellKey(TEST.meta)] ??= {meta:TEST.meta, plan:null, facts:structuredClone(TEST.facts), extra:[]};
+let state = db.wells[db.current];
+const planOf = () => state.plan || BUILTIN[db.current];
 let openId = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -51,14 +63,14 @@ function hours(text){
   return /^\d+(\.\d+)?$/.test(t) ? +t : NaN;
 }
 function store(){
-  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch(e) { alert('Браузер не дал сохранить данные. Сохрани копию в файл.'); }
 }
 // все операции по порядку, внеплановые встают после своей строки
 function allOps(){
   const out = [];
   const add = op => { out.push(op); state.extra.filter(x => x.after === op.id).forEach(x => add({id:x.id, name:x.name, plan:0, extra:true})); };
-  PLAN.forEach(s => s.items.forEach(i => i.group ? i.items.forEach(add) : add(i)));
+  planOf().forEach(s => s.items.forEach(i => i.group ? i.items.forEach(add) : add(i)));
   return out;
 }
 function when(h){
@@ -68,11 +80,13 @@ function when(h){
 }
 function summary(){
   let plan = 0, fact = 0, dev = 0, forecast = 0, depth = 0;
+  const npv = {};
   allOps().forEach(op => {
     const f = state.facts[op.id];
     plan += op.plan;
     if (!f) { forecast += op.plan; return; }
     fact += f.hours;
+    (f.npv || []).forEach(n => npv[n.type] = (npv[n.type] || 0) + n.hours);
     depth = Math.max(depth, f.depth || 0);
     dev += f.done ? f.hours - op.plan : Math.max(f.hours - op.plan, 0);
     forecast += f.done ? f.hours : Math.max(f.hours, op.plan);
@@ -82,7 +96,9 @@ function summary(){
     cell('План, ч', fmt(plan)) + cell('Отработано, ч', fmt(fact)) +
     cell(dev > 0.005 ? 'Отставание, ч' : 'Отклонение, ч', sign(dev), dev > 0.005 ? 'bad' : dev < -0.005 ? 'good' : '') +
     cell('Забой факт, м', depth || '—') +
-    cell('Окончание по плану', when(plan)) + cell('Прогноз окончания', when(forecast));
+    cell('Окончание по плану', when(plan)) + cell('Прогноз окончания', when(forecast)) +
+    cell('НПВ, ч', fmt(Object.values(npv).reduce((a, b) => a + b, 0)), Object.keys(npv).length ? 'bad' : '') +
+    (Object.keys(npv).length ? `<div class="wide small">${NPV.filter(t => npv[t]).map(t => t + ': ' + fmt(npv[t])).join(' · ')}</div>` : '');
 }
 function lastDepth(id){
   let depth = '';
@@ -118,6 +134,14 @@ function recalc(f, changed){
   if (byTo) { if (to) f.hours.value = fmt(((toMin(to) - toMin(from) + 1440) % 1440) / 60); } // переход через полночь
   else if (!isNaN(h)) f.to.value = toTime(toMin(from) + Math.round(h * 60));
 }
+function npvRow(n = {}){
+  return `<div class="npv grid">
+    <label>Вид НПВ<select class="n-type">${NPV.map(t => `<option ${t === n.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>Часов<input class="n-hours" inputmode="decimal" value="${n.hours ? fmt(n.hours) : ''}"></label>
+    <label>Виновная сторона<input class="n-who" value="${esc(n.who)}"></label>
+    <label class="wide">Причина, № акта<textarea class="n-reason" rows="2">${esc(n.reason)}</textarea></label>
+    <button type="button" class="n-del" data-npv-del="1">Убрать строку НПВ</button></div>`;
+}
 function row(op){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
@@ -127,6 +151,7 @@ function row(op){
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
     <span class="num"><i>забой</i>${esc(f?.depth || '—')}</span></button>`;
   if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
+  (f?.npv || []).forEach(n => html += `<div class="npvline"><b>НПВ · ${esc(n.type)} · ${fmt(n.hours)} ч</b>${n.who ? ' · ' + esc(n.who) : ''}${n.reason ? `<div>${esc(n.reason)}</div>` : ''}</div>`);
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}">
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
@@ -137,6 +162,8 @@ function row(op){
      <label class="wide">Примечание<textarea name="note" rows="3">${esc(f?.note)}</textarea></label>
     </div>
     <div class="hint" ${f?.from || lastTo(op.id) ? 'hidden' : ''}>Чтобы «по» посчиталось само, впиши время «с».</div>
+    <div class="npvs">${(f?.npv || []).map(npvRow).join('')}</div>
+    <div class="actions"><button type="button" data-npv-add="1">+ Строка НПВ</button><span class="small">НПВ входит в часы факта</span></div>
     <div class="actions">
      <button class="main" value="done">Выполнено</button>
      <button value="work">Ещё в работе</button>
@@ -149,23 +176,32 @@ function row(op){
 function render(){
   const ops = allOps();
   const withExtra = op => row(op) + state.extra.filter(x => x.after === op.id).map(x => withExtra(ops.find(o => o.id === x.id))).join('');
-  $('#journal').innerHTML = PLAN.map((s, n) => `<h2 id="s${n}">${s.title} <small>план ${fmt(s.total)} ч</small></h2><div class="line">` +
+  $('#wells').innerHTML = Object.entries(db.wells).map(([k, w]) =>
+    `<button type="button" data-well="${esc(k)}" class="${k === db.current ? 'active' : ''}">№${esc(w.meta.well)} <small>${esc(w.meta.field)}</small></button>`).join('') +
+    '<button type="button" data-add="1">+ Добавить скважину</button>';
+  const m = state.meta, info = (t, v) => `<div><label>${t}</label><div class="value">${esc(v || 'не задано')}</div></div>`;
+  $('#head').innerHTML = info('Месторождение', m.field) + info('Скважина №', m.well) + info('Заказчик', m.client) +
+    info('Начало работ', m.start && new Date(m.start).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}));
+  $('#links').innerHTML = planOf().map((s, n) => `<a href="#s${n}">${esc(s.title)}</a>`).join('');
+  $('#journal').innerHTML = planOf().map((s, n) => `<h2 id="s${n}">${esc(s.title)} <small>план ${fmt(s.total)} ч</small></h2><div class="line">` +
     s.items.map(i => i.group
-      ? `<h3>${esc(i.group)} <small>забой ${i.depth} м, план ${fmt(i.plan)} ч</small></h3>` + i.items.map(withExtra).join('')
+      ? `<h3>${esc(i.group)} <small>забой ${esc(i.depth)} м, план ${fmt(i.plan)} ч</small></h3>` + i.items.map(withExtra).join('')
       : withExtra(i)).join('') + '</div>').join('');
   summary();
 }
-$('#links').innerHTML = PLAN.map((s, n) => `<a href="#s${n}">${s.title}</a>`).join('');
-document.querySelectorAll('[data-meta]').forEach(i => {
-  i.value = state.meta[i.dataset.meta] || '';
-  i.oninput = () => { state.meta[i.dataset.meta] = i.value; store(); summary(); };
-});
+$('#wells').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.add) $('#file').click();
+  else { db.current = b.dataset.well; state = db.wells[db.current]; openId = null; store(); render(); }
+};
 $('#menu').onclick = () => document.body.classList.toggle('open');
 $('nav').addEventListener('click', e => { if (e.target.tagName === 'A') document.body.classList.remove('open'); });
 
 $('#journal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
+  else if (b.dataset.npvAdd) b.form.querySelector('.npvs').insertAdjacentHTML('beforeend', npvRow());
+  else if (b.dataset.npvDel) b.closest('.npv').remove();
   else if (b.dataset.fill) { b.form.hours.value = fmt(+b.dataset.fill); recalc(b.form, 'hours'); }
   else if (b.dataset.extra) {
     const name = prompt('Что делали вне плана? (ремонт, ожидание, осложнение)');
@@ -194,25 +230,64 @@ $('#journal').addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, h = hours(f.hours.value);
   if (isNaN(h)) { alert('Впиши часы, например 1,5 или 1:30'); return; }
-  state.facts[f.dataset.id] = {hours:h, done:e.submitter?.value !== 'work',
+  const npv = [];
+  for (const el of f.querySelectorAll('.npv')) {
+    const get = c => el.querySelector(c).value.trim();
+    const n = {type:get('.n-type'), hours:hours(get('.n-hours')), who:get('.n-who'), reason:get('.n-reason')};
+    if (!(n.hours > 0)) { alert('В строке НПВ впиши часы или убери строку'); return; }
+    npv.push(n);
+  }
+  if (npv.reduce((a, n) => a + n.hours, 0) > h + 0.005) { alert('НПВ больше, чем часы факта'); return; }
+  state.facts[f.dataset.id] = {npv, hours:h, done:e.submitter?.value !== 'work',
     depth:parseFloat(f.depth.value.replace(',', '.')) || 0, from:f.from.value, to:f.to.value, date:f.date.value, note:f.note.value.trim()};
   openId = null; store(); render();
 });
 $('#save').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], {type:'application/json'}));
-  a.download = 'journal-' + (state.meta.well || 'well').replace(/\W/g, '') + '.json';
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({...state, plan:planOf()})], {type:'application/json'}));
+  a.download = 'journal-' + state.meta.well.replace(/[^0-9a-zа-я-]/gi, '') + '.json';
   a.click();
 };
 $('#load').onclick = () => $('#file').click();
+
+// всё, что пришло из файла, приводим к ожидаемым типам
+function clean(file){
+  const str = v => String(v ?? ''), num = v => Number(v) || 0;
+  const id = v => { if (!/^[a-z]\d+$/.test(v)) throw 0; return v; };
+  const meta = {field:str(file.meta.field), well:str(file.meta.well), client:str(file.meta.client), start:str(file.meta.start)};
+  const op = o => ({id:id(o.id), name:str(o.name), depth:num(o.depth), plan:num(o.plan)});
+  const sum = list => list.reduce((a, i) => a + i.plan, 0);
+  const plan = file.plan ? file.plan.map(sec => {
+    const items = sec.items.map(i => {
+      if (!i.group) return op(i);
+      const sub = i.items.map(op);
+      return {group:str(i.group), depth:num(i.depth), plan:sum(sub), items:sub};
+    });
+    return {title:str(sec.title), total:sum(items), items};
+  }) : null;
+  const facts = {};
+  for (const [k, f] of Object.entries(file.facts)) facts[id(k)] = {
+    hours:num(f.hours), done:!!f.done, depth:num(f.depth), from:str(f.from), to:str(f.to), date:str(f.date), note:str(f.note),
+    npv:(f.npv || []).map(n => ({type:NPV.includes(n.type) ? n.type : NPV[0], hours:num(n.hours), who:str(n.who), reason:str(n.reason)}))};
+  const extra = file.extra.map(x => ({id:id(x.id), after:id(x.after), name:str(x.name)}));
+  return {meta, plan, facts, extra};
+}
 $('#file').onchange = async e => {
   try {
-    const s = JSON.parse(await e.target.files[0].text());
-    if (!s.meta || !s.facts || !Array.isArray(s.extra)) throw 0;
-    if (!confirm('Заменить текущий журнал данными из файла?')) return;
-    state = s; store(); location.reload();
-  } catch(err) { alert('Это не файл журнала.'); }
-  e.target.value = '';
+    const w = clean(JSON.parse(await e.target.files[0].text()));
+    const key = wellKey(w.meta), isHome = key === wellKey(HOME);
+    if (isHome) w.plan = null;
+    else if (!w.plan?.length) throw 0;
+    if (db.wells[key] && !confirm(`Скважина №${w.meta.well} уже есть. Заменить её записи данными из файла?`)) return;
+    db.wells[key] = w; db.current = key; state = w; openId = null; store(); render();
+  } catch(err) { alert('Это не файл скважины или журнала.'); }
+  finally { e.target.value = ''; }
+};
+$('#remove').onclick = () => {
+  if (BUILTIN[db.current]) { alert(`Скважину №${state.meta.well} убрать нельзя: она зашита в страницу.`); return; }
+  if (!confirm(`Убрать скважину №${state.meta.well} и все её записи с этого устройства?`)) return;
+  delete db.wells[db.current];
+  db.current = wellKey(HOME); state = db.wells[db.current]; openId = null; store(); render();
 };
 render();
 </script>
