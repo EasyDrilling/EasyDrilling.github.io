@@ -92,12 +92,31 @@ function lastDepth(id){
   }
   return depth;
 }
+// "с" для новой записи = "по" предыдущей заполненной операции, для самой первой = начало работ
+function lastTo(id){
+  let prev = null;
+  for (const op of allOps()) {
+    if (op.id === id) break;
+    prev = state.facts[op.id] || prev;
+  }
+  return prev ? prev.to || '' : (state.meta.start || '').slice(11, 16);
+}
+const toMin = v => +v.slice(0,2) * 60 + +v.slice(3);
+const toTime = m => [Math.floor(m / 60) % 24, m % 60].map(n => String(n).padStart(2, '0')).join(':');
+// changed: какое поле только что изменили
+function recalc(f, changed){
+  if (changed !== 'from') f.dataset.last = changed;
+  const h = hours(f.hours.value), from = f.from.value, to = f.to.value;
+  if (!from) return;
+  const byTo = changed === 'to' || (changed === 'from' && (f.dataset.last === 'to' || isNaN(h)));
+  if (byTo) { if (to) f.hours.value = fmt(((toMin(to) - toMin(from) + 1440) % 1440) / 60); } // переход через полночь
+  else if (!isNaN(h)) f.to.value = toTime(toMin(from) + Math.round(h * 60));
+}
 function row(op){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
   let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
-    <span class="time">${f?.date ? '<b>' + esc(f.date.split('-').reverse().slice(0,2).join('.')) + '</b>' : ''}${f?.from || f?.to ? `<span>${esc(f.from) || '…'} – ${esc(f.to) || '…'}</span>` : ''}</span>
-    <span class="name">${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
+    <span class="name"><span class="time">${f?.date ? '<b>' + esc(f.date.split('-').reverse().slice(0,2).join('.')) + '</b>' : ''}${f?.from || f?.to ? `<span>${esc(f.from) || '…'} – ${esc(f.to) || '…'}</span>` : ''}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
     <span class="num"><i>забой</i>${esc(f?.depth || '—')}</span></button>`;
@@ -105,7 +124,7 @@ function row(op){
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}">
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
-     <label>или с<input name="from" type="time" value="${esc(f?.from)}"></label>
+     <label>с<input name="from" type="time" value="${esc(f ? f.from : lastTo(op.id))}"></label>
      <label>по<input name="to" type="time" value="${esc(f?.to)}"></label>
      <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(f?.depth || (f ? '' : lastDepth(op.id)))}"></label>
      <label>Дата<input name="date" type="date" value="${esc(f?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
@@ -140,7 +159,7 @@ $('nav').addEventListener('click', e => { if (e.target.tagName === 'A') document
 $('#journal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
-  else if (b.dataset.fill) b.form.hours.value = fmt(+b.dataset.fill);
+  else if (b.dataset.fill) { b.form.hours.value = fmt(+b.dataset.fill); recalc(b.form, 'hours'); }
   else if (b.dataset.extra) {
     const name = prompt('Что делали вне плана? (ремонт, ожидание, осложнение)');
     if (!name) return;
@@ -159,10 +178,7 @@ $('#journal').addEventListener('click', e => {
   }
 });
 $('#journal').addEventListener('input', e => {
-  const f = e.target.form;
-  if (!f || !['from','to'].includes(e.target.name) || !f.from.value || !f.to.value) return;
-  const min = v => +v.slice(0,2) * 60 + +v.slice(3);
-  f.hours.value = fmt(((min(f.to.value) - min(f.from.value) + 1440) % 1440) / 60); // ночная смена: переход через полночь
+  if (e.target.form && ['hours','from','to'].includes(e.target.name)) recalc(e.target.form, e.target.name);
 });
 $('#journal').addEventListener('submit', e => {
   e.preventDefault();
