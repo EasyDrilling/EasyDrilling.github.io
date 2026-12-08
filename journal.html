@@ -50,7 +50,7 @@ db.wells[wellKey(TEST.meta)] ??= {meta:TEST.meta, plan:null, facts:structuredClo
 let state = db.wells[db.current];
 const planOf = () => state.plan || BUILTIN[db.current];
 let openId = null;
-const closed = new Set(); // свёрнутые интервалы бурения
+const expanded = new Set(); // развёрнутые интервалы бурения
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fmt = n => n.toFixed(2).replace('.', ',');
@@ -212,13 +212,14 @@ function groupCard(g, withExtra){
   const done = g.items.every(i => state.facts[i.id]?.done);
   const cls = !facts.length ? '' : fact > g.plan + 0.005 ? 'over' : done ? 'done' : 'work';
   const tl = TL[first], end = TL[g.items.flatMap(i => under(i.id)).at(-1)].end;
-  let html = `<div class="op group ${cls}"><button type="button" class="head" data-open="g${esc(first)}">
+  let html = `<div class="op group ${cls}"><button type="button" class="head" data-group="${esc(key)}" aria-expanded="${expanded.has(key)}">
     <span class="name"><span class="time">${facts.length ? whenLine(tl.start, end, tl.dated) : ''}</span>${esc(g.group)}</span>
     <span class="num"><i>план</i>${fmt(g.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${facts.length && !done ? 'в работе' : 'факт'}</i>${facts.length ? fmt(fact) : '—'}</span>
     <span class="num"><i>забой</i>${esc(depth || '—')}</span></button>`;
   if (saved?.note) html += `<div class="note">${esc(saved.note)}</div>`;
-  if (openId === 'g' + first) {
+  if (expanded.has(key)) {
+    html += `<div class="sub">${g.items.map(i => withExtra(i, true)).join('')}</div>`;
     html += `<form class="form" data-gform="${esc(first)}">
       <div class="grid">
        <label>Факт, часов (из операций внутри)<input value="${fmt(fact)}" readonly></label>
@@ -229,9 +230,6 @@ function groupCard(g, withExtra){
       </div>
       <div class="actions"><button class="main">Сохранить</button><button type="button" data-gclear="${esc(first)}">Очистить</button></div></form>`;
   }
-  const open = !closed.has(key);
-  html += `<div class="sub"><button type="button" class="gtoggle" data-group="${esc(key)}" aria-expanded="${open}">${open ? '▼ Свернуть операции' : '▶ Показать операции'}</button>` +
-    (open ? g.items.map(i => withExtra(i, true)).join('') : '') + '</div>';
   return html + '</div>';
 }
 function render(){
@@ -259,8 +257,8 @@ $('nav').addEventListener('click', e => { if (e.target.tagName === 'A') document
 
 $('#journal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.group) { closed.has(b.dataset.group) ? closed.delete(b.dataset.group) : closed.add(b.dataset.group); render(); }
-  else if (b.dataset.gclear) { if (confirm('Очистить забой и примечание бурения?')) { delete state.groups?.[b.dataset.gclear]; openId = null; store(); render(); } }
+  if (b.dataset.group) { expanded.has(b.dataset.group) ? expanded.delete(b.dataset.group) : expanded.add(b.dataset.group); openId = null; render(); }
+  else if (b.dataset.gclear) { if (confirm('Очистить забой и примечание бурения?')) { delete state.groups?.[b.dataset.gclear]; expanded.delete(db.current + b.dataset.gclear); openId = null; store(); render(); } }
   else if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
   else if (b.dataset.npvAdd) b.form.querySelector('.npvs').insertAdjacentHTML('beforeend', npvRow());
   else if (b.dataset.npvDel) b.closest('.npv').remove();
@@ -313,7 +311,7 @@ $('#journal').addEventListener('submit', e => {
     // забой теперь один на весь интервал
     planOf().flatMap(s => s.items).find(i => i.group && i.items[0].id === first).items.flatMap(i => under(i.id))
       .forEach(id => { if (state.facts[id]) state.facts[id].depth = 0; });
-    openId = null; store(); render(); return;
+    expanded.delete(db.current + first); openId = null; store(); render(); return;
   }
   const h = hours(f.hours.value);
   if (f.from && ![f.from, f.to].every(i => isTime(i.value))) { alert('Проверь время «с» и «по»: от 00:00 до 23:59'); return; }
