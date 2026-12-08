@@ -73,3 +73,12 @@ select{width:100%;font-size:16px;padding:8px;border:1px solid #c8ced8;border-rad
 .sub .op:before{display:none}
 .sub .op.done{border-left-color:#15803d}.sub .op.over{border-left-color:#c0262d}.sub .op.work{border-left-color:#2563eb}
 @media(max-width:700px){.group .sub{padding:0 4px 2px 8px}}
+/* операции внутри бурения: правее и мельче */
+.group .sub{padding:0 8px 2px 48px}
+.sub .op{margin:4px 0;font-size:13px}
+.sub .head{padding:4px 10px}
+.sub .head .time{height:13px;line-height:13px;font-size:10px}
+.sub .head .num{width:56px;font-size:13px}
+.sub .head .num i{font-size:10px;line-height:13px}
+.sub .npvline{margin:0 10px 5px;padding:3px 8px;font-size:12px}
+@media(max-width:700px){.group .sub{padding:0 4px 2px 28px}.sub .head{padding:4px 6px;gap:4px}.sub .head .num{width:42px;font-size:12px}}
