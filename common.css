@@ -46,8 +46,9 @@ h1{font-size:24px;margin:0 0 14px}
 .out{margin:16px 0;font-weight:bold}
 nav a.here{background:#1c2b47;color:#fff}
 @media(max-width:700px){.tabs button{flex:1 1 calc(50% - 8px)}.panel label,.go{max-width:none;width:100%}}
-.head .time{width:40px;flex:none;font-size:11px;color:#667}
+.head .time{width:76px;flex:none;font-size:11px;color:#667;white-space:nowrap}
+.head .time b,.head .time span{display:block}
 .wide{grid-column:1/-1}
 textarea{display:block;width:100%;font:16px Arial,sans-serif;padding:8px;border:1px solid #c8ced8;border-radius:8px;resize:vertical}
 .note{white-space:pre-wrap}
-@media(max-width:700px){.head .time{width:34px}.head .num{width:44px;font-size:13px}.head .name{min-width:0;overflow-wrap:anywhere}}
+@media(max-width:700px){.head{flex-wrap:wrap}.head .time{width:100%;font-size:12px}.head .time:empty{display:none}.head .time b,.head .time span{display:inline;margin-right:8px}.head .num{width:44px;font-size:13px}.head .name{flex:1 1 0;min-width:0;overflow-wrap:break-word}}

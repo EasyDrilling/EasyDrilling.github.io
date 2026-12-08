@@ -96,12 +96,12 @@ function row(op){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
   let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
-    <span class="time">${esc(f?.from)}<br>${esc(f?.to)}</span>
+    <span class="time">${f?.date ? '<b>' + esc(f.date.split('-').reverse().slice(0,2).join('.')) + '</b>' : ''}${f?.from || f?.to ? `<span>${esc(f.from) || '…'} – ${esc(f.to) || '…'}</span>` : ''}</span>
     <span class="name">${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
     <span class="num"><i>забой</i>${esc(f?.depth || '—')}</span></button>`;
-  if (f && (f.note || f.date)) html += `<div class="note">${esc(f.date ? f.date.split('-').reverse().join('.') : '')} ${esc(f.note)}</div>`;
+  if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}">
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
