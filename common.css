@@ -54,3 +54,4 @@ textarea{display:block;width:100%;font:16px Arial,sans-serif;padding:8px;border:
 .head .time b{margin-right:8px}
 .head .num i{line-height:16px}
 @media(max-width:700px){.head .num{width:44px;font-size:13px}.head .name{min-width:0;overflow-wrap:break-word}}
+.hint{margin-top:8px;font-size:13px;color:#c0262d}

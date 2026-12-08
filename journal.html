@@ -92,14 +92,17 @@ function lastDepth(id){
   }
   return depth;
 }
-// "с" для новой записи = "по" предыдущей заполненной операции, для самой первой = начало работ
+// "с" = последнее известное окончание (или начало работ) плюс часы записей без времени после него
 function lastTo(id){
-  let prev = null;
+  let end = (state.meta.start || '').slice(11, 16);
   for (const op of allOps()) {
     if (op.id === id) break;
-    prev = state.facts[op.id] || prev;
+    const f = state.facts[op.id];
+    if (!f) continue;
+    if (f.to) end = f.to;
+    else if (end) end = toTime(toMin(end) + Math.round(f.hours * 60));
   }
-  return prev ? prev.to || '' : (state.meta.start || '').slice(11, 16);
+  return end;
 }
 const toMin = v => +v.slice(0,2) * 60 + +v.slice(3);
 const toTime = m => [Math.floor(m / 60) % 24, m % 60].map(n => String(n).padStart(2, '0')).join(':');
@@ -107,7 +110,10 @@ const toTime = m => [Math.floor(m / 60) % 24, m % 60].map(n => String(n).padStar
 function recalc(f, changed){
   if (changed !== 'from') f.dataset.last = changed;
   const h = hours(f.hours.value), from = f.from.value, to = f.to.value;
-  if (!from) return;
+  if (!from) { // известно только окончание: считаем начало назад
+    if (changed !== 'from' && to && !isNaN(h)) f.from.value = toTime((toMin(to) - Math.round(h * 60) % 1440 + 1440) % 1440);
+    return;
+  }
   const byTo = changed === 'to' || (changed === 'from' && (f.dataset.last === 'to' || isNaN(h)));
   if (byTo) { if (to) f.hours.value = fmt(((toMin(to) - toMin(from) + 1440) % 1440) / 60); } // переход через полночь
   else if (!isNaN(h)) f.to.value = toTime(toMin(from) + Math.round(h * 60));
@@ -124,12 +130,13 @@ function row(op){
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}">
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
-     <label>с<input name="from" type="time" value="${esc(f ? f.from : lastTo(op.id))}"></label>
+     <label>с<input name="from" type="time" value="${esc(f?.from || lastTo(op.id))}"></label>
      <label>по<input name="to" type="time" value="${esc(f?.to)}"></label>
      <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(f?.depth || (f ? '' : lastDepth(op.id)))}"></label>
      <label>Дата<input name="date" type="date" value="${esc(f?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
      <label class="wide">Примечание<textarea name="note" rows="3">${esc(f?.note)}</textarea></label>
     </div>
+    <div class="hint" ${f?.from || lastTo(op.id) ? 'hidden' : ''}>Чтобы «по» посчиталось само, впиши время «с».</div>
     <div class="actions">
      <button class="main" value="done">Выполнено</button>
      <button value="work">Ещё в работе</button>
@@ -178,7 +185,10 @@ $('#journal').addEventListener('click', e => {
   }
 });
 $('#journal').addEventListener('input', e => {
-  if (e.target.form && ['hours','from','to'].includes(e.target.name)) recalc(e.target.form, e.target.name);
+  if (e.target.form && ['hours','from','to'].includes(e.target.name)) {
+    recalc(e.target.form, e.target.name);
+    e.target.form.querySelector('.hint').hidden = !!e.target.form.from.value;
+  }
 });
 $('#journal').addEventListener('submit', e => {
   e.preventDefault();
