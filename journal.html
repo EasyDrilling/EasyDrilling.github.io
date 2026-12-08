@@ -84,22 +84,32 @@ function summary(){
     cell('Забой факт, м', depth || '—') +
     cell('Окончание по плану', when(plan)) + cell('Прогноз окончания', when(forecast));
 }
+function lastDepth(id){
+  let depth = '';
+  for (const op of allOps()) {
+    if (op.id === id) break;
+    depth = state.facts[op.id]?.depth || depth;
+  }
+  return depth;
+}
 function row(op){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
   let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
+    <span class="time">${esc(f?.from)}<br>${esc(f?.to)}</span>
     <span class="name">${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
-    <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span></button>`;
+    <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
+    <span class="num"><i>забой</i>${esc(f?.depth || '—')}</span></button>`;
   if (f && (f.note || f.date)) html += `<div class="note">${esc(f.date ? f.date.split('-').reverse().join('.') : '')} ${esc(f.note)}</div>`;
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}">
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
-     <label>или с<input name="from" type="time"></label>
-     <label>по<input name="to" type="time"></label>
-     <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(f?.depth || '')}"></label>
+     <label>или с<input name="from" type="time" value="${esc(f?.from)}"></label>
+     <label>по<input name="to" type="time" value="${esc(f?.to)}"></label>
+     <label>Забой, м<input name="depth" inputmode="decimal" value="${esc(f?.depth || (f ? '' : lastDepth(op.id)))}"></label>
      <label>Дата<input name="date" type="date" value="${esc(f?.date || new Date().toLocaleDateString('sv-SE'))}"></label>
-     <label>Примечание<input name="note" value="${esc(f?.note)}"></label>
+     <label class="wide">Примечание<textarea name="note" rows="3">${esc(f?.note)}</textarea></label>
     </div>
     <div class="actions">
      <button class="main" value="done">Выполнено</button>
@@ -159,7 +169,7 @@ $('#journal').addEventListener('submit', e => {
   const f = e.target, h = hours(f.hours.value);
   if (isNaN(h)) { alert('Впиши часы, например 1,5 или 1:30'); return; }
   state.facts[f.dataset.id] = {hours:h, done:e.submitter?.value !== 'work',
-    depth:parseFloat(f.depth.value.replace(',', '.')) || 0, date:f.date.value, note:f.note.value.trim()};
+    depth:parseFloat(f.depth.value.replace(',', '.')) || 0, from:f.from.value, to:f.to.value, date:f.date.value, note:f.note.value.trim()};
   openId = null; store(); render();
 });
 $('#save').onclick = () => {

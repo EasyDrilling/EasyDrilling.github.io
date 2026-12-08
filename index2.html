@@ -75,10 +75,12 @@
 <p>Q – расход, м3/ч;</p> 
 <p>Ризб – давление нагнетания, МПа.</p>
 </div>
-<label>t – продолжительность закачки жидкости в пласт (ч.)</label>
-<input id="mech_g" type="text" inputmode="decimal" autocomplete="off" value="12">
-<label>V – объем закачанной жидкости, (м3.)</label>
-<input id="mech_db" type="text" inputmode="decimal" autocomplete="off" value="215.9">
+<label>t – продолжительность закачки жидкости в пласт, ч (3 мин = 0,05)</label>
+<input id="mech_t" type="text" inputmode="decimal" autocomplete="off" value="0.05">
+<label>V – объем закачанной жидкости, м3</label>
+<input id="mech_v" type="text" inputmode="decimal" autocomplete="off" placeholder="например 5">
+<label>Ризб – давление нагнетания, МПа</label>
+<input id="mech_p" type="text" inputmode="decimal" autocomplete="off" placeholder="например 4">
 <div class="out" id="mech_out">0</div>
 <button type="button" class="go" onclick="calcMech()">Рассчитать</button>
 </div>
@@ -114,11 +116,11 @@ function calcVol(){
 var d1=val('vol_d1'), wall=val('vol_wall'), h1=val('vol_h1'), dSBT=val('vol_dSBT'), wallSBT=val('vol_wallSBT'), d2=val('vol_d2'), h2=val('vol_h2');
 if(isNaN(d1)||isNaN(wall)||isNaN(h1)||isNaN(dSBT)||isNaN(wallSBT)||isNaN(d2)||isNaN(h2)){document.getElementById('vol_out').innerHTML='Ошибка';return;}
 document.getElementById('vol_out').innerHTML=(
-    "<p>" +  "Объем скважины = " + (((d2*d2)*3.14/4*(h2-h1)/1000000)+(((d1-wall)*(d1-wall))*3.14/4*h1/1000000)).toFixed(2) + " м3" + "</p>" +
-    "<p>" +  "Объем до башмака ОК " + d1 + "мм = " + (((d1-wall)*(d1-wall))*3.14/4*h1/1000000).toFixed(2) + " м3" + "</p>" +
+    "<p>" +  "Объем скважины = " + (((d2*d2)*3.14/4*(h2-h1)/1000000)+(((d1-2*wall)*(d1-2*wall))*3.14/4*h1/1000000)).toFixed(2) + " м3" + "</p>" +
+    "<p>" +  "Объем до башмака ОК " + d1 + "мм = " + (((d1-2*wall)*(d1-2*wall))*3.14/4*h1/1000000).toFixed(2) + " м3" + "</p>" +
     "<p>" + "Объем открытого ствола " + d2 + "мм = " + ((d2*d2)*3.14/4*(h2-h1)/1000000).toFixed(2) + " м3" + "</p>" +
-    "<p>" + "Объем инструмента " + dSBT + "мм = " + ((dSBT*dSBT*3.14/4*h2/1000000)-((dSBT-wallSBT)*(dSBT-wallSBT)*3.14/4*h2/1000000)).toFixed(2) + " м3" + "</p>" + 
-    "<p>" + "Объем затруба " + (((d2*d2)*3.14/4*(h2-h1)/1000000)+(((d1-wall)*(d1-wall))*3.14/4*h1/1000000)-(dSBT*dSBT*3.14/4*h2/1000000)).toFixed(2) + " м3" + "</p>" );
+    "<p>" + "Объем инструмента " + dSBT + "мм = " + ((dSBT*dSBT*3.14/4*h2/1000000)-((dSBT-2*wallSBT)*(dSBT-2*wallSBT)*3.14/4*h2/1000000)).toFixed(2) + " м3" + "</p>" + 
+    "<p>" + "Объем затруба " + (((d2*d2)*3.14/4*(h2-h1)/1000000)+(((d1-2*wall)*(d1-2*wall))*3.14/4*h1/1000000)-(dSBT*dSBT*3.14/4*h2/1000000)).toFixed(2) + " м3" + "</p>" );
 }
 
 
@@ -129,12 +131,12 @@ if(isNaN(y)||isNaN(h)){document.getElementById('hyd_out').innerHTML='Ошибк�
 document.getElementById('hyd_out').innerHTML=((y*9.81*h)/1000).toFixed(3)+' МПа';
 }
 
+//ГДИ: коэффициент приемистости
 function calcMech(){
-var g=val('mech_g'), db=val('mech_db');
-if(isNaN(g)||isNaN(db)||db<=0){document.getElementById('mech_out').innerHTML='Ошибка';return;}
-var f=g*9.81;
-var p=(f*1000)/(3.14/4*db*db);
-document.getElementById('mech_out').innerHTML=p.toFixed(3)+' МПа';
+var t=val('mech_t'), v=val('mech_v'), p=val('mech_p'), out=document.getElementById('mech_out');
+if(!(t>0&&v>0&&p>0)){out.innerHTML='Заполните t, V и Ризб числами больше нуля';return;}
+var q=v/t;
+out.innerHTML='<p>Расход Q = '+q.toFixed(2)+' м3/ч</p><p>Кпр = '+(q/p).toFixed(2)+' (м3/ч)/МПа</p>';
 }
 
 function calcMud(){
