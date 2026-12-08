@@ -1,23 +1,22 @@
-<!-- Калькулятор -->
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">                                <!-- кодировка -->
-    <script type="text/javascript" href="JavaScript.js"></script>                           <!-- подключение ява скрипта -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="style2.css">                                                   <!-- подключение CSS -->
-    <link rel="icon" type="image/png" href="icon/favicon-96x96.png" sizes="96x96" />            <!-- Иконка -->
-    <link rel="icon" type="image/svg+xml" href="icon/favicon.svg" />                         <!-- Иконка -->
-    <link rel="shortcut icon" href="icon/favicon.ico" />                                             <!-- Иконка -->
-    <link rel="apple-touch-icon" sizes="180x180" href="icon/apple-touch-icon.png" />               <!-- Иконка -->
-    <link rel="manifest" href="icon/site.webmanifest" />                                            <!-- Иконка -->
-
-    <title>Калькулятор бурения</title>                                           <!-- Название сайта -->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калькулятор бурения</title>
+<link rel="icon" type="image/png" href="icon/favicon-96x96.png">
+<link rel="apple-touch-icon" href="icon/apple-touch-icon.png">
+<link rel="stylesheet" href="common.css">
 </head>
-
 <body>
-<div class="card">
-<p><a href="journal.html">← Буровой журнал</a></p>
+<button id="menu" type="button">☰ Меню</button>
+<nav>
+ <b>Буровой журнал</b>
+ <a href="journal.html">Журнал</a>
+ <a href="index2.html" class="here">Калькулятор</a>
+ <a href="index.html">Старая таблица плана</a>
+</nav>
+<main>
 <h1>Буровой калькулятор</h1>
 <div class="tabs">                                                                           <!-- Верхник блок кнопок -->
 <button type="button" class="active" onclick="tab('vol', this)">Объем скважины</button>
@@ -28,7 +27,7 @@
 
 
                       <!-- Объем скважины -->
-<div id="vol" class="panel active">
+<div id="vol" class="card panel active">
 <label>Диаметр колонны (мм)</label>
 <input id="vol_d1" type="text" inputmode="decimal" autocomplete="off" value="245">
 <label>Толщина стенки (мм)</label>
@@ -48,7 +47,7 @@
 </div>
 
                       <!-- Гидростатика -->
-<div id="hyd" class="panel">
+<div id="hyd" class="card panel">
 <label>Удельный вес раствора (г/см3)</label>
 <input id="hyd_y" type="text" inputmode="decimal" autocomplete="off" value="1.01">
 <label>Забой, вертикаль (м)</label>
@@ -59,8 +58,8 @@
 
                       <!-- ГДИ -->
 
-<div id="mech" class="panel">
-<label><H3> Опрессовка открытого ствола (определение коэффициента приемистости).</H3>
+<div id="mech" class="card panel">
+<div class="theory"><H3> Опрессовка открытого ствола (определение коэффициента приемистости).</H3>
 <p>Для скважин с полным поглощением коэффициент приемистости не определяется.</p> 
 <p>Буровым насосом проводится прямая промывка до выхода бурового раствора на устье. Производится герметизация затрубного пространства. </p>
 <p>С помощью ЦА возобновляется закачка бурового раствора в трубное пространство с контролем избыточного давления на манометре ЦА.</p>
@@ -75,7 +74,7 @@
 <p>Кпр – коэффициент приемистости, (м3/ч)/МПа;</p> 
 <p>Q – расход, м3/ч;</p> 
 <p>Ризб – давление нагнетания, МПа.</p>
-</label>
+</div>
 <label>t – продолжительность закачки жидкости в пласт (ч.)</label>
 <input id="mech_g" type="text" inputmode="decimal" autocomplete="off" value="12">
 <label>V – объем закачанной жидкости, (м3.)</label>
@@ -85,7 +84,7 @@
 </div>
 
                       <!-- Цементирование -->
-<div id="mud" class="panel">
+<div id="mud" class="card panel">
 <label>Диаметр D (мм)</label>
 <input id="mud_d" type="text" inputmode="decimal" autocomplete="off" value="245">
 <label>Глубина H (м)</label>
@@ -95,7 +94,7 @@
 <div class="out" id="mud_out">0</div>
 <button type="button" class="go" onclick="calcMud()">Рассчитать</button>
 </div>
-
+</main>
 <script>
 function val(id){return parseFloat(document.getElementById(id).value.replace(",","."));}     //проверка, замена запятой на точку.
 
@@ -147,5 +146,6 @@ document.getElementById('mud_out').innerHTML=vol.toFixed(3)+' м3; P='+ph.toFixe
 }
 calcVol();
 </script>
+<script>document.getElementById('menu').onclick=function(){document.body.classList.toggle('open');};</script>
 </body>
 </html>
