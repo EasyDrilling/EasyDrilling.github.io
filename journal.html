@@ -294,7 +294,7 @@ function render(){
   const m = state.meta;
   $('#head').innerHTML = `<div class="wide">` + (m.client ? `<div class="client">Заказчик: ${esc(m.client)}</div>` : '') +
     `<div class="wtitle">Скважина №${esc(m.well)} · ${esc(m.field)}</div>` +
-    `<div class="small">Начало работ: ${m.start ? esc(new Date(m.start).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'})) : 'не задано'}</div></div>`;
+    `<div class="startrow small"><span>Начало работ:</span><input type="datetime-local" id="start" value="${esc(m.start)}"></div></div>`;
   $('#links').innerHTML = planOf().map((s, n) => `<a href="#s${n}">${esc(s.title)}</a>`).join('');
   $('#journal').innerHTML = planOf().map((s, n) => stageCard(s, n, withExtra)).join('');
   summary();
@@ -310,6 +310,11 @@ $('nav').addEventListener('click', e => {
   document.body.classList.remove('open');
   const m = (a.getAttribute('href') || '').match(/^#s(\d+)$/);
   if (m) { openStages.add(db.current + '#' + m[1]); openId = null; render(); } // ссылка на этап раскрывает его
+});
+// начало работ меняется прямо здесь: от него считается вся хронология
+$('#head').addEventListener('change', e => {
+  if (e.target.id !== 'start') return;
+  state.meta.start = e.target.value; store(); render();
 });
 $('#openAll').onclick = () => { planOf().forEach((s, n) => openStages.add(db.current + '#' + n)); render(); };
 $('#closeAll').onclick = () => { planOf().forEach((s, n) => openStages.delete(db.current + '#' + n)); openId = null; render(); };

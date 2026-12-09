@@ -22,8 +22,20 @@
  <h1>Панель администратора</h1>
  <p class="small">Здесь создаются скважины, этапы и операции. Изменения сохраняются сразу, журнал показывает их при открытии. Данные лежат в браузере этого устройства: админ-панель нужно открывать там же, где ведётся журнал.</p>
  <div class="wells" id="wells"></div>
+ <div class="card" id="xl">
+  <h2>Excel: импорт и экспорт</h2>
+  <p class="small">Экспорт выгружает план выбранной скважины. Его можно поправить в Excel и загрузить обратно: записи факта по неизменённым операциям сохранятся. Новую скважину удобно заполнить по шаблону.</p>
+  <div class="actions">
+   <button type="button" id="xlTemplate">Скачать шаблон (пример)</button>
+   <button type="button" id="xlExport">Экспорт выбранной скважины</button>
+   <button type="button" class="main" id="xlImport">Импорт из Excel…</button>
+   <input type="file" id="xlFile" accept=".xlsx" hidden>
+  </div>
+  <div id="xlMsg" class="small"></div>
+ </div>
  <div id="editor"></div>
 </main>
+<script src="exceljs.min.js"></script>
 <script src="common.js"></script>
 <script>
 const db = loadDb();
@@ -256,6 +268,250 @@ $('#editor').addEventListener('submit', e => {
   db.wells[key] = {meta:m, plan, facts:{}, extra:[], groups:{}};
   cur = key; creating = false; store(); render();
 });
+
+// ---------- Excel: экспорт, шаблон, импорт ----------
+const GUIDE = [
+  'Шаблон плана скважины для админ-панели «Буровой журнал»',
+  '1. Лист «Скважина»: впиши месторождение, номер скважины, заказчика и начало работ (дата и время, например 10.12.2026 8:00). Месторождение и номер обязательны, жёлтые ячейки для заполнения.',
+  '2. Лист «План»: одна строка — одна операция. Операции идут сверху вниз в том порядке, в каком они выполняются.',
+  '3. Колонка «Этап»: название этапа (Подготовительные работы, Секция 245 мм…). Можно писать только в первой строке этапа: пустая ячейка значит «как строкой выше».',
+  '4. Колонка «Интервал бурения»: если операция входит в интервал бурения (механическое бурение, проработка, замер, наращивание, промывка), впиши название интервала в каждой строке этого интервала. Подряд идущие строки с одинаковым названием собираются в один интервал. У остальных операций колонку оставь пустой.',
+  '5. Колонка «План, ч»: плановые часы десятичным числом (1,5 или 24). Время вида 1:30 не пиши. Пустая ячейка считается нулём.',
+  '6. Колонка «ID» заполняется при выгрузке из админ-панели. У новых операций оставь её пустой. Если правишь выгруженный файл и загружаешь обратно, ID не меняй: тогда записи факта по этим операциям сохранятся. Операции, которых нет в файле, удаляются из журнала вместе с фактом.',
+  '7. Колонка «№» нужна только для удобства чтения, при загрузке она игнорируется.',
+  '8. Загрузка: админ-панель → «Импорт из Excel». Если такая скважина уже есть, панель спросит, заменить ли её план.',
+  '9. Строки на листе «План» в этом файле даны как пример: замени их своими.'
+];
+const o = (name, plan) => ({name, depth:0, plan});
+const g = (group, items) => ({group, depth:0, plan:0, items});
+const SAMPLE = {
+  meta:{field:'Месторождение-пример', well:'999', client:'Заказчик-пример', start:'2026-12-10T08:00'},
+  plan:[
+    {title:'Подготовительные работы', total:0, items:[o('Монтаж ПВО', 6), o('Опрессовка ПВО', 1.5)]},
+    {title:'Секция 245 мм', total:0, items:[o('Сборка КНБК с долотом', 1),
+      g('Бурение 0-66 м', [o('Механическое бурение', 4.4), o('Проработка с промывкой перед наращиванием', 1.72), o('Снятие замера', 0.5), o('Наращивание', 2.29), o('Промывка выход на режим перед бурением', 1.43)]),
+      o('Подъем КНБК', 0.5), o('Спуск ОК 245 мм', 1.5), o('Цементирование ОК 245 мм', 1), o('ОЗЦ', 6)]},
+    {title:'Секция 178 мм', total:0, items:[o('Сборка КНБК', 3), o('Спуск КНБК', 0.5),
+      g('Бурение 66-330 м', [o('Механическое бурение', 3.06), o('Проработка с промывкой перед наращиванием', 3.35), o('Снятие замера', 2.24), o('Наращивание', 5.59), o('Промывка выход на режим перед бурением', 1.88)]),
+      o('Подъем КНБК', 2.5), o('Спуск ОК 178 мм', 4), o('Цементирование ОК 178 мм', 2)]}
+  ]
+};
+const planIds = plan => plan.flatMap(s => s.items.flatMap(i => i.group ? i.items : [i])).map(x => x.id);
+
+function buildBook(m, plan){
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Буровой журнал';
+  const font = (x = {}) => ({name:'Arial', size:10, ...x});
+  const line = {style:'thin', color:{argb:'FFC8CED8'}};
+  const border = {top:line, left:line, bottom:line, right:line};
+  const fill = argb => ({type:'pattern', pattern:'solid', fgColor:{argb}});
+
+  const w0 = wb.addWorksheet('Инструкция', {properties:{tabColor:{argb:'FF2563EB'}}});
+  w0.getColumn(1).width = 115;
+  GUIDE.forEach((t, i) => {
+    const c = w0.getCell(i + 1, 1);
+    c.value = t;
+    c.font = font(i === 0 ? {bold:true, size:14} : {});
+    c.alignment = {wrapText:true, vertical:'top'};
+  });
+
+  // строки плана: одна операция — одна строка
+  const rows = [];
+  plan.forEach((s, n) => {
+    if (!s.items.length) rows.push({num:String(n + 1), si:n, stage:s.title, group:'', name:'', plan:null, id:''});
+    s.items.forEach((it, i) => {
+      if (it.group) it.items.forEach((x, j) => rows.push({num:`${n + 1}.${i + 1}.${j + 1}`, si:n, stage:s.title, group:it.group, name:x.name, plan:x.plan, id:x.id || ''}));
+      else rows.push({num:`${n + 1}.${i + 1}`, si:n, stage:s.title, group:'', name:it.name, plan:it.plan, id:it.id || ''});
+    });
+  });
+
+  const w1 = wb.addWorksheet('Скважина', {properties:{tabColor:{argb:'FF15803D'}}});
+  w1.columns = [{width:34}, {width:30}, {width:44}];
+  const d = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(m.start || '');
+  const start = d ? new Date(Date.UTC(+d[1], +d[2] - 1, +d[3], +d[4], +d[5])) : null; // в Excel нет часовых поясов: пишем время «как на часах»
+  [['Месторождение', m.field, 'обязательно'], ['Скважина №', String(m.well), 'обязательно'], ['Заказчик', m.client || null, ''], ['Начало работ', start, 'дата и время, например 10.12.2026 8:00']].forEach((r, i) => {
+    r.forEach((v, k) => {
+      const c = w1.getCell(i + 1, k + 1);
+      c.value = v === '' ? null : v;
+      c.font = font(k === 0 ? {bold:true} : k === 2 ? {italic:true, color:{argb:'FF667085'}} : {});
+      if (k === 0) { c.fill = fill('FFEEF1F5'); c.border = border; }
+      if (k === 1) { c.fill = fill('FFFFF9C4'); c.border = border; c.alignment = {horizontal:'left'}; }
+    });
+  });
+  w1.getCell('B4').numFmt = 'dd.mm.yyyy hh:mm';
+  const total = Math.round(rows.reduce((a, r) => a + (r.plan || 0), 0) * 100) / 100;
+  w1.getCell('A6').value = 'Всего по плану, ч'; w1.getCell('A6').font = font({bold:true});
+  w1.getCell('B6').value = {formula:"SUM('План'!E:E)", result:total}; w1.getCell('B6').numFmt = '0.00'; w1.getCell('B6').font = font({bold:true}); w1.getCell('B6').alignment = {horizontal:'left'};
+  w1.getCell('C6').value = 'считается само'; w1.getCell('C6').font = font({italic:true, color:{argb:'FF667085'}});
+
+  const w2 = wb.addWorksheet('План', {properties:{tabColor:{argb:'FF7C5CD6'}}, views:[{state:'frozen', ySplit:1}]});
+  w2.columns = [{width:8}, {width:28}, {width:34}, {width:70}, {width:11}, {width:10}];
+  const head = w2.getRow(1);
+  ['№', 'Этап', 'Интервал бурения', 'Операция', 'План, ч', 'ID'].forEach((t, k) => {
+    const c = head.getCell(k + 1);
+    c.value = t; c.font = font({bold:true, color:{argb:'FFFFFFFF'}}); c.fill = fill('FF2563EB');
+    c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; c.border = border;
+  });
+  head.height = 24;
+  rows.forEach((r, i) => {
+    const row = w2.getRow(i + 2);
+    [r.num, r.stage, r.group || null, r.name || null, r.plan, r.id || null].forEach((v, k) => {
+      const c = row.getCell(k + 1);
+      c.value = v; c.border = border;
+      c.font = font(k === 5 ? {size:9, color:{argb:'FF98A2B3'}} : k === 0 ? {color:{argb:'FF667085'}} : k === 1 ? {bold:true} : {});
+      c.alignment = {vertical:'top', wrapText:k >= 1 && k <= 3, horizontal:k === 4 ? 'right' : undefined};
+      if (r.si % 2) c.fill = fill('FFF1F5FD');
+      if (k === 2 && r.group) c.fill = fill('FFEFEAFD');
+    });
+    row.getCell(5).numFmt = '0.00';
+  });
+  for (let r = 2; r <= rows.length + 201; r++)
+    w2.getCell('E' + r).dataValidation = {type:'decimal', operator:'greaterThanOrEqual', formulae:[0], allowBlank:true, showErrorMessage:true, errorTitle:'Плановые часы', error:'Впиши часы числом, например 1,5'};
+  w2.autoFilter = {from:'A1', to:'F' + (rows.length + 1)};
+  return wb;
+}
+async function saveBook(wb, name){
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+const iso = (y, mo, d, h = 0, mi = 0) => `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+const nrm = t => String(t).toLowerCase().replace(/[^a-zа-я0-9]/g, '');
+const txt = c => String(c?.text ?? '').replace(/\s+/g, ' ').trim();
+const cellValue = c => { const v = c.value; return v && typeof v === 'object' && 'result' in v ? v.result : v; };
+function startOf(cell){
+  const v = cellValue(cell), t = txt(cell);
+  let r = '';
+  if (v instanceof Date) r = iso(v.getUTCFullYear(), v.getUTCMonth() + 1, v.getUTCDate(), v.getUTCHours(), v.getUTCMinutes());
+  else if (t) {
+    let m = t.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$/);
+    if (m) r = iso(+m[3], +m[2], +m[1], +(m[4] || 0), +(m[5] || 0));
+    else if ((m = t.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2}))?/))) r = iso(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0));
+    else throw new Error(`Начало работ «${t}» не распознано. Напиши дату и время, например 10.12.2026 8:00.`);
+  }
+  if (r && isNaN(new Date(r))) throw new Error(`Начало работ «${t}» не похоже на дату.`);
+  return r;
+}
+function hoursOf(cell){
+  const v = cellValue(cell);
+  if (v === null || v === undefined || v === '') return 0;
+  if (v instanceof Date) return (v.getTime() - Date.UTC(1899, 11, 30)) / 3600000; // ввели 1:30 — Excel записал это как время
+  return typeof v === 'number' ? v : hours(txt(cell));
+}
+function parseBook(wb){
+  const sheet = name => wb.worksheets.find(w => nrm(w.name) === nrm(name));
+  const wsM = sheet('Скважина'), wsP = sheet('План');
+  if (!wsM || !wsP) throw new Error('В файле должны быть листы «Скважина» и «План». Возьми за основу шаблон.');
+  const meta = {field:'', well:'', client:'', start:''};
+  wsM.eachRow(row => {
+    const k = nrm(txt(row.getCell(1))), c = row.getCell(2);
+    if (k === 'месторождение') meta.field = txt(c);
+    else if (k === 'скважина') meta.well = txt(c);
+    else if (k === 'заказчик') meta.client = txt(c);
+    else if (k === 'началоработ') meta.start = startOf(c);
+  });
+  if (!meta.field || !meta.well) throw new Error('На листе «Скважина» заполни месторождение и номер скважины.');
+  let hr = 0, col = {};
+  for (let r = 1; r <= Math.min(wsP.rowCount, 15) && !hr; r++) {
+    const cols = {};
+    wsP.getRow(r).eachCell((c, n) => {
+      const k = nrm(txt(c));
+      if (k === 'этап') cols.stage = n; else if (k.startsWith('интервал')) cols.group = n;
+      else if (k === 'операция') cols.op = n; else if (k.startsWith('план')) cols.plan = n; else if (k === 'id') cols.id = n;
+    });
+    if (cols.op && cols.stage) { hr = r; col = cols; }
+  }
+  if (!hr) throw new Error('На листе «План» не найдена строка заголовков: Этап, Интервал бурения, Операция, План, ч, ID.');
+  const errors = [], plan = [];
+  let st = null, grp = null;
+  for (let r = hr + 1; r <= wsP.rowCount; r++) {
+    const row = wsP.getRow(r);
+    const stageT = txt(row.getCell(col.stage)), groupT = col.group ? txt(row.getCell(col.group)) : '', name = txt(row.getCell(col.op));
+    const pc = col.plan ? row.getCell(col.plan) : null, planT = pc ? txt(pc) : '';
+    if (!stageT && !groupT && !name && !planT) continue;
+    if (stageT && (!st || stageT !== st.title)) { st = {title:stageT, total:0, items:[]}; plan.push(st); grp = null; }
+    if (!st) { errors.push(`Строка ${r}: не указан этап`); continue; }
+    if (!name) { if (groupT || planT) errors.push(`Строка ${r}: нет названия операции`); continue; }
+    const h = pc ? hoursOf(pc) : 0;
+    if (isNaN(h) || h < 0) { errors.push(`Строка ${r}: плановые часы «${planT}» не распознаны`); continue; }
+    const op = {id:col.id ? txt(row.getCell(col.id)).toLowerCase() : '', name, depth:0, plan:Math.round(h * 100) / 100};
+    if (groupT) {
+      if (!grp || grp.group !== groupT) { grp = {group:groupT, depth:0, plan:0, items:[]}; st.items.push(grp); }
+      grp.items.push(op);
+    } else { grp = null; st.items.push(op); }
+  }
+  if (errors.length) throw new Error('В файле есть ошибки:\n' + errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\n…и ещё ${errors.length - 10}` : ''));
+  if (!planIds(plan).length) throw new Error('На листе «План» нет ни одной операции.');
+  return {meta, plan};
+}
+// ID из файла сохраняем, если они верные и не повторяются; пустым выдаём новые n1, n2…
+function assignIds(plan, reserved){
+  const all = plan.flatMap(s => s.items.flatMap(i => i.group ? i.items : [i]));
+  let max = 0;
+  [...all.map(x => x.id), ...reserved].forEach(id => { if (/^n\d+$/.test(id)) max = Math.max(max, +id.slice(1)); });
+  const used = new Set();
+  all.forEach(x => { if (!/^[a-wyz]\d+$/.test(x.id) || used.has(x.id)) x.id = ''; else used.add(x.id); });
+  all.forEach(x => { if (!x.id) x.id = 'n' + (++max); });
+}
+// факт и внеплановые работы, которым в новом плане не осталось операции
+function deadIds(w, keep){
+  const alive = new Set(keep);
+  for (let again = true; again;) { again = false; w.extra.forEach(x => { if (!alive.has(x.id) && alive.has(x.after)) { alive.add(x.id); again = true; } }); }
+  return new Set([...Object.keys(w.facts), ...w.extra.map(x => x.id)].filter(id => !alive.has(id)));
+}
+async function importFile(file){
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(await file.arrayBuffer()); } catch(e) { throw new Error('Не удалось открыть файл. Нужен Excel-файл .xlsx.'); }
+  const {meta, plan} = parseBook(wb);
+  const key = wellKey(meta), w = db.wells[key];
+  const reserved = new Set();
+  if (w) { Object.keys(w.facts).forEach(i => reserved.add(i)); w.extra.forEach(x => reserved.add(x.id)); planIds(planOfKey(key)).forEach(i => reserved.add(i)); }
+  assignIds(plan, reserved);
+  totals(plan);
+  let lost = 0;
+  if (w) {
+    const dead = deadIds(w, planIds(plan));
+    lost = [...dead].filter(i => w.facts[i]).length;
+    if (!confirm(`Скважина №${meta.well} (${meta.field}) уже есть. Заменить её план данными из файла?\n` + (lost ? `Записи факта у удалённых операций (${lost}) будут стёрты.` : 'Записи факта по сохранённым операциям останутся.'))) return null;
+    dead.forEach(i => delete w.facts[i]);
+    w.extra = w.extra.filter(x => !dead.has(x.id));
+    const firsts = new Set(plan.flatMap(s => s.items).filter(i => i.group).map(x => x.items[0].id));
+    Object.keys(w.groups || {}).forEach(k => { if (!firsts.has(k)) delete w.groups[k]; });
+    w.plan = plan;
+    if (meta.client) w.meta.client = meta.client;
+    if (meta.start) w.meta.start = meta.start;
+  } else db.wells[key] = {meta, plan, facts:{}, extra:[], groups:{}};
+  cur = key; creating = false; store(); render();
+  return `${w ? 'План скважины обновлён' : 'Скважина создана'}: №${meta.well}, этапов ${plan.length}, операций ${planIds(plan).length}.`;
+}
+async function xl(job){
+  const box = $('#xlMsg');
+  box.className = 'small';
+  try {
+    if (typeof ExcelJS === 'undefined') throw new Error('Не загрузилась библиотека exceljs.min.js: положи её рядом с admin.html.');
+    const msg = await job();
+    box.textContent = msg || '';
+    box.classList.add('good');
+  } catch(err) { box.textContent = err.message; box.classList.add('bad'); }
+}
+$('#xlTemplate').onclick = () => xl(async () => {
+  const p = structuredClone(SAMPLE.plan); totals(p);
+  await saveBook(buildBook(SAMPLE.meta, p), 'шаблон-плана-скважины.xlsx');
+  return 'Шаблон скачан. В нём лист «Инструкция» и пример плана.';
+});
+$('#xlExport').onclick = () => xl(async () => {
+  const w = well(), plan = structuredClone(planOfKey(cur)); totals(plan);
+  await saveBook(buildBook(w.meta, plan), 'план-' + String(w.meta.well).replace(/[^0-9a-zа-я-]/gi, '') + '.xlsx');
+  return `План скважины №${w.meta.well} выгружен.`;
+});
+$('#xlImport').onclick = () => $('#xlFile').click();
+$('#xlFile').onchange = e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (f) xl(() => importFile(f));
+};
 $('#menu').onclick = () => document.body.classList.toggle('open');
 // журнал в другой вкладке записал данные: перечитываем, чтобы не затереть их
 addEventListener('storage', e => { if (e.key === KEY) location.reload(); });

@@ -94,7 +94,9 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .wells button small{display:block;margin-bottom:2px;font-size:11px;font-weight:normal;opacity:.8}
 .wtitle{font-size:20px;font-weight:bold}
 .client{margin-bottom:2px;font-size:12px;color:#667}
-.wtitle+.small{margin-top:6px}
+.wtitle+.startrow{margin-top:6px}
+.startrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.startrow input{width:auto;padding:6px 8px;font-size:15px}
 
 /* этап журнала: панель с рамкой, внутри суммарные данные; сворачивается */
 .stagebar{margin:0 0 6px}
@@ -137,3 +139,4 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .ed-sub .actions{margin-top:0}
 #editor .grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 @media(max-width:700px){.ed-hrs{width:84px}.ed-body{margin:10px 6px 10px 14px;padding-left:12px}.ed-body>.ed-op:before,.ed-body>.ed-group:before{left:-15px;width:12px}.ed-sub{margin-left:8px;padding-left:10px}.ed-sub>.ed-op:before{left:-13px;width:10px}.ed-count{padding-left:12px}.ed-n{min-width:32px;padding:3px 5px}}
+#xlMsg{margin-top:8px;white-space:pre-wrap}
