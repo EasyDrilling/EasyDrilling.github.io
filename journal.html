@@ -253,7 +253,7 @@ function stageCard(s, n, withExtra){
   let period = ''; // с какого по какое: по факту, а пока не начат — по плану
   if (got.length) period = whenLine(TL[got[0]].start, TL[got.at(-1)].end, dated);
   else if (ids.length && TL[ids[0]].plan && TL[ids.at(-1)].plan) period = planLine([TL[ids[0]].plan[0], TL[ids.at(-1)].plan[1]], dated);
-  // НПВ по видам; описание — причина из записи, а если её нет, то название операции
+  // НПВ по видам, как в обычных панелях; описание — причина из записи, а если её нет, то название операции
   const npv = {};
   got.forEach(id => (state.facts[id].npv || []).forEach(x => {
     const o = npv[x.type] ??= {hours:0, why:[]};
@@ -261,15 +261,16 @@ function stageCard(s, n, withExtra){
     const why = String(x.reason || NAMES[id] || '').replace(/\s+/g, ' ').trim();
     if (why && !o.why.includes(why)) o.why.push(why);
   }));
-  const npvHours = Object.values(npv).reduce((a, o) => a + o.hours, 0);
   const npvHtml = NPV.filter(t => npv[t]).map(t =>
-    `<span class="snpv"><b>${esc(t)} · ${fmt(npv[t].hours)} ч</b>${npv[t].why.length ? ' — ' + esc(clip(npv[t].why.join('; '), 110)) : ''}</span>`).join('');
+    `<div class="npvline"><b>НПВ · ${esc(t)} · ${fmt(npv[t].hours)} ч</b>${npv[t].why.length ? `<div>${esc(npv[t].why.join('; '))}</div>` : ''}</div>`).join('');
+  // забой: самый глубокий по операциям и интервалам бурения этапа
+  const depth = Math.max(0, ...got.map(id => state.facts[id].depth || 0), ...s.items.filter(i => i.group).map(g => state.groups?.[g.items[0].id]?.depth || 0));
   let html = `<section class="stage ${cls} ${isOpen ? 'open' : ''}" id="s${n}">
     <button type="button" class="head shead" data-stage="${n}" aria-expanded="${isOpen}">
-     <span class="name"><span class="time">${period}</span><span class="stitle">${esc(s.title)}</span>${npvHtml}</span>
+     <span class="name"><span class="time">${period}</span><span class="stitle">${esc(s.title)}</span></span>
      <span class="num"><i>план</i>${fmt(plan)}</span>
      <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${got.length && !done ? 'в работе' : 'факт'}</i>${got.length ? fmt(fact) : '—'}</span>
-     <span class="num ${npvHours ? 'bad' : ''}"><i>НПВ</i>${npvHours ? fmt(npvHours) : '—'}</span></button>`;
+     <span class="num"><i>забой</i>${depth || '—'}</span></button>${npvHtml}`;
   if (isOpen) html += `<div class="line">${s.items.map(i => i.group ? groupCard(i, withExtra) : withExtra(i)).join('')}</div>`;
   return html + '</section>';
 }
@@ -288,11 +289,11 @@ function render(){
   NAMES = Object.fromEntries(ops.map(o => [o.id, o.name]));
   const withExtra = (op, inner) => row(op, inner) + state.extra.filter(x => x.after === op.id).map(x => withExtra(ops.find(o => o.id === x.id), inner)).join('');
   $('#wells').innerHTML = Object.entries(db.wells).map(([k, w]) =>
-    `<button type="button" data-well="${esc(k)}" class="${k === db.current ? 'active' : ''}"><span>№${esc(w.meta.well)} · ${esc(w.meta.field)}</span>${w.meta.client ? `<small>${esc(w.meta.client)}</small>` : ''}</button>`).join('') +
+    `<button type="button" data-well="${esc(k)}" class="${k === db.current ? 'active' : ''}">${w.meta.client ? `<small>${esc(w.meta.client)}</small>` : ''}<span>№${esc(w.meta.well)} · ${esc(w.meta.field)}</span></button>`).join('') +
     '<button type="button" data-add="1">+ Добавить скважину</button>';
   const m = state.meta;
-  $('#head').innerHTML = `<div class="wide"><div class="wtitle">Скважина №${esc(m.well)} · ${esc(m.field)}</div>` +
-    (m.client ? `<div class="client">Заказчик: ${esc(m.client)}</div>` : '') +
+  $('#head').innerHTML = `<div class="wide">` + (m.client ? `<div class="client">Заказчик: ${esc(m.client)}</div>` : '') +
+    `<div class="wtitle">Скважина №${esc(m.well)} · ${esc(m.field)}</div>` +
     `<div class="small">Начало работ: ${m.start ? esc(new Date(m.start).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'})) : 'не задано'}</div></div>`;
   $('#links').innerHTML = planOf().map((s, n) => `<a href="#s${n}">${esc(s.title)}</a>`).join('');
   $('#journal').innerHTML = planOf().map((s, n) => stageCard(s, n, withExtra)).join('');

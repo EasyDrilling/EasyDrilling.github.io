@@ -83,25 +83,27 @@ function rekey(old, now){
 
 const at = p => Object.entries(p).map(([k, v]) => `data-${k}="${v}"`).join(' ');
 const ctrl = p => `<span class="ed-ctrl"><button type="button" data-act="up" ${at(p)} title="Выше">↑</button><button type="button" data-act="down" ${at(p)} title="Ниже">↓</button><button type="button" data-act="del" ${at(p)} title="Удалить">✕</button></span>`;
-const opHtml = (op, p) => `<div class="ed-op">
+const opHtml = (op, p, num) => `<div class="ed-op">
+  <span class="ed-n">${num}</span>
   <label class="ed-name">Операция<textarea rows="2" data-f="name" ${at(p)}>${esc(op.name)}</textarea></label>
   <label class="ed-hrs">План, ч<input data-f="plan" inputmode="decimal" ${at(p)} value="${fmt(op.plan)}"></label>${ctrl(p)}</div>`;
 const groupHtml = (g, s, i) => `<div class="ed-group">
-  <div class="ed-op"><label class="ed-name">Интервал бурения<textarea rows="2" data-f="group" data-s="${s}" data-i="${i}">${esc(g.group)}</textarea></label>
+  <div class="ed-op"><span class="ed-n grp">${s + 1}.${i + 1}</span><label class="ed-name">Интервал бурения<textarea rows="2" data-f="group" data-s="${s}" data-i="${i}">${esc(g.group)}</textarea></label>
    <span class="ed-static">план, ч<b data-gsum="${s}-${i}">${fmt(g.plan)}</b></span>${ctrl({s, i})}</div>
-  <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j})).join('')}
+  <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j}, `${s + 1}.${i + 1}.${j + 1}`)).join('')}
    <div class="actions"><button type="button" data-act="addsub" data-s="${s}" data-i="${i}">+ Операция в интервале</button></div></div></div>`;
 function stageHtml(s, n){
   const isOpen = open.has(s), count = s.items.reduce((a, i) => a + (i.group ? i.items.length : 1), 0);
   return `<section class="card ed-stage ${isOpen ? 'open' : ''}">
    <div class="ed-bar">
     <button type="button" class="ed-tog" data-act="tog" data-s="${n}" aria-expanded="${isOpen}" title="Развернуть или свернуть">${isOpen ? '▾' : '▸'}</button>
-    <label class="ed-title">Этап<input data-f="title" data-s="${n}" value="${esc(s.title)}"></label>
+    <span class="ed-n stg">Этап ${n + 1}</span>
+    <label class="ed-title">Название этапа<input data-f="title" data-s="${n}" value="${esc(s.title)}"></label>
     <span class="ed-static">план, ч<b data-sum="${n}">${fmt(s.total)}</b></span>${ctrl({s:n})}
    </div>
-   ${isOpen ? `<div class="ed-body">${s.items.map((it, i) => it.group ? groupHtml(it, n, i) : opHtml(it, {s:n, i})).join('')}
+   ${isOpen ? `<div class="ed-body">${s.items.map((it, i) => it.group ? groupHtml(it, n, i) : opHtml(it, {s:n, i}, `${n + 1}.${i + 1}`)).join('')}
      <div class="actions"><button type="button" data-act="addop" data-s="${n}">+ Операция</button><button type="button" data-act="addgroup" data-s="${n}">+ Интервал бурения</button></div></div>`
-   : `<div class="small ed-count">Операций: ${count}</div>`}
+   : `<div class="small ed-count">Операций внутри: ${count}</div>`}
   </section>`;
 }
 function newForm(){
@@ -120,7 +122,7 @@ function newForm(){
 }
 function renderWells(){
   $('#wells').innerHTML = Object.entries(db.wells).map(([k, w]) =>
-    `<button type="button" data-well="${esc(k)}" class="${!creating && k === cur ? 'active' : ''}"><span>№${esc(w.meta.well)} · ${esc(w.meta.field)}</span><small>${esc(w.meta.client || 'заказчик не указан')}</small></button>`).join('') +
+    `<button type="button" data-well="${esc(k)}" class="${!creating && k === cur ? 'active' : ''}"><small>${esc(w.meta.client || 'заказчик не указан')}</small><span>№${esc(w.meta.well)} · ${esc(w.meta.field)}</span></button>`).join('') +
     `<button type="button" data-new="1" class="${creating ? 'active' : ''}">+ Новая скважина</button>`;
 }
 function renderEditor(){
@@ -137,6 +139,7 @@ function renderEditor(){
   if (!w.plan) html += `<div class="card"><b>План этой скважины зашит в страницу, поэтому здесь его не изменить.</b>
     <p class="small">Чтобы поменять этапы и операции, нажми «+ Новая скважина» и выбери её план в поле «План за основу».</p></div>`;
   else html += `<h2>Этапы и операции <small>всего <span id="total">${fmt(w.plan.reduce((a, s) => a + s.total, 0))}</span> ч</small></h2>` +
+    `<div class="actions" style="margin:0 0 10px"><button type="button" data-act="openall">Развернуть все этапы</button><button type="button" data-act="closeall">Свернуть все</button></div>` +
     w.plan.map(stageHtml).join('') + '<div class="actions"><button type="button" class="main" data-act="addstage">+ Этап</button></div>';
   $('#editor').innerHTML = html;
   if (focus) { // только что добавленное поле: ставим в него курсор
@@ -190,6 +193,7 @@ function act(a, d){
     if (db.current === cur) db.current = wellKey(HOME);
     cur = db.current; store(); render(); return;
   }
+  if (a === 'openall' || a === 'closeall') { w.plan.forEach(st => a === 'openall' ? open.add(st) : open.delete(st)); render(); return; }
   const s = d.s !== undefined ? +d.s : null, i = d.i !== undefined ? +d.i : null, j = d.j !== undefined ? +d.j : null;
   const stage = s === null ? null : w.plan[s];
   const group = i !== null && stage.items[i].group ? stage.items[i] : null;
