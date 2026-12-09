@@ -140,3 +140,12 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 #editor .grid{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 @media(max-width:700px){.ed-hrs{width:84px}.ed-body{margin:10px 6px 10px 14px;padding-left:12px}.ed-body>.ed-op:before,.ed-body>.ed-group:before{left:-15px;width:12px}.ed-sub{margin-left:8px;padding-left:10px}.ed-sub>.ed-op:before{left:-13px;width:10px}.ed-count{padding-left:12px}.ed-n{min-width:32px;padding:3px 5px}}
 #xlMsg{margin-top:8px;white-space:pre-wrap}
+/* общая панель: сутки/часы, точные часы мелко, даты без запятой */
+#summary label{display:flex;justify-content:space-between;gap:6px}
+#summary .exact{color:#99a}
+.big small{margin:0 6px 0 2px;font-size:12px;font-weight:normal;color:#667}
+.big small:last-child{margin-right:0}
+.big.date{font-size:17px}
+#summary .wide small{margin:0 5px 0 2px}
+.big small.hh{margin-left:0;color:#889}
+#summary .wide small.hh{margin-left:0}

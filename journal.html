@@ -17,7 +17,6 @@
  <hr>
  <a href="admin.html">Админ-панель</a>
  <a href="index2.html">Калькулятор</a>
- <a href="index.html">Старая таблица №14120</a>
  <hr>
  <button type="button" id="save">Сохранить копию в файл</button>
  <button type="button" id="load">Загрузить из файла</button>
@@ -66,8 +65,13 @@ function allOps(){
 }
 function when(h){
   if (!state.meta.start) return '—';
-  const d = new Date(new Date(state.meta.start).getTime() + h * 3600000);
-  return d.toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'});
+  const t = new Date(state.meta.start).getTime() + h * 3600000;
+  return day(t) + ' ' + clock(t); // дата и время через пробел, без запятой
+}
+// часы -> «сутки (часы)»: 481,79 ч = 20,07 сут (481,8 ч); сутки до сотых, часы до десятых
+function dh(h){
+  h = Math.abs(h);
+  return `${fmt(h / 24)}<small>сут</small><small class="hh">(${h.toFixed(1).replace('.', ',')} ч)</small>`;
 }
 function summary(){
   let plan = 0, fact = 0, dev = 0, depth = 0;
@@ -82,14 +86,16 @@ function summary(){
     dev += f.done ? f.hours - op.plan : Math.max(f.hours - op.plan, 0);
   });
   depth = Math.max(depth, ...Object.values(state.groups || {}).map(g => g.depth || 0));
-  const cell = (t, v, c='') => `<div><label>${t}</label><div class="big ${c}">${v}</div></div>`;
+  // значения в сутках, часы в скобках
+  const cell = (t, v, c = '') => `<div><label>${t}</label><div class="big ${c}">${v}</div></div>`;
+  const npvAll = Object.values(npv).reduce((a, b) => a + b, 0), flat = Math.abs(dev) <= 0.005;
   $('#summary').innerHTML =
-    cell('План, ч', fmt(plan)) + cell('Отработано, ч', fmt(fact)) +
-    cell(dev > 0.005 ? 'Отставание, ч' : 'Отклонение, ч', sign(dev), dev > 0.005 ? 'bad' : dev < -0.005 ? 'good' : '') +
+    cell('План', dh(plan)) + cell('Отработано', dh(fact)) +
+    cell(dev > 0.005 ? 'Отставание' : 'Отклонение', (dev > 0.005 ? '+' : dev < -0.005 ? '−' : '') + dh(flat ? 0 : dev), dev > 0.005 ? 'bad' : dev < -0.005 ? 'good' : '') +
     cell('Забой факт, м', depth || '—') +
-    cell('Окончание по плану', when(plan)) + cell('Прогноз окончания', FORECAST ? day(FORECAST) + ', ' + clock(FORECAST) : '—') +
-    cell('НПВ, ч', fmt(Object.values(npv).reduce((a, b) => a + b, 0)), Object.keys(npv).length ? 'bad' : '') +
-    (Object.keys(npv).length ? `<div class="wide small">${NPV.filter(t => npv[t]).map(t => t + ': ' + fmt(npv[t])).join(' · ')}</div>` : '');
+    cell('Окончание по плану', when(plan), 'date') + cell('Прогноз окончания', FORECAST ? day(FORECAST) + ' ' + clock(FORECAST) : '—', 'date') +
+    cell('НПВ', dh(npvAll), npvAll ? 'bad' : '') +
+    (Object.keys(npv).length ? `<div class="wide small">${NPV.filter(t => npv[t]).map(t => `${t} ${dh(npv[t])}`).join(' · ')}</div>` : '');
 }
 function lastDepth(id){
   let depth = '';
