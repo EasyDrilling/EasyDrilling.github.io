@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админ-панель — Буровой журнал</title>
+<link rel="icon" type="image/png" href="icon/favicon-96x96.png">
+<link rel="apple-touch-icon" href="icon/apple-touch-icon.png">
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<button id="menu" type="button">☰ Меню</button>
+<nav>
+ <b>Буровой журнал</b>
+ <a href="journal.html">Журнал</a>
+ <a href="admin.html" class="here">Админ-панель</a>
+ <hr>
+ <a href="index2.html">Калькулятор</a>
+ <a href="index.html">Старая таблица №14120</a>
+</nav>
+<main>
+ <h1>Панель администратора</h1>
+ <p class="small">Здесь создаются скважины, этапы и операции. Изменения сохраняются сразу, журнал показывает их при открытии. Данные лежат в браузере этого устройства: админ-панель нужно открывать там же, где ведётся журнал.</p>
+ <div class="wells" id="wells"></div>
+ <div id="editor"></div>
+</main>
+<script src="common.js"></script>
+<script>
+const db = loadDb();
+let cur = db.current, creating = false, focus = null;
+const open = new WeakSet(); // развёрнутые этапы
+const DRILL = ['Механическое бурение', 'Проработка с промывкой перед наращиванием', 'Снятие замера', 'Наращивание', 'Промывка выход на режим перед бурением'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = n => n.toFixed(2).replace('.', ',');
+const clip = (t, n) => t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+const well = () => db.wells[cur];
+const planOfKey = k => db.wells[k].plan || BUILTIN[k];
+
+// "1,5" или "1:30" -> 1.5 часа
+function hours(text){
+  const t = String(text).trim().replace(',', '.');
+  const m = t.match(/^(\d+):([0-5]\d)$/);
+  if (m) return +m[1] + m[2] / 60;
+  return /^\d+(\.\d+)?$/.test(t) ? +t : NaN;
+}
+function store(){
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch(e) { alert('Браузер не дал сохранить данные.'); }
+}
+// суммы по интервалам и этапам считаем заново после любой правки
+function totals(plan){
+  const sum = list => Math.round(list.reduce((a, i) => a + i.plan, 0) * 100) / 100;
+  plan.forEach(s => { s.items.forEach(i => { if (i.group) i.plan = sum(i.items); }); s.total = sum(s.items); });
+}
+// новые номера операций: n1, n2… (в пределах плана этой скважины)
+function nextIds(count){
+  let max = 0;
+  const scan = list => list.forEach(i => { if (i.group) scan(i.items); else if (/^n\d+$/.test(i.id)) max = Math.max(max, +i.id.slice(1)); });
+  well().plan.forEach(s => scan(s.items));
+  return Array.from({length:count}, (_, k) => 'n' + (max + 1 + k));
+}
+// что пропадёт вместе с удалёнными операциями: записи факта и внеплановые работы после них
+function forgetSet(ids){
+  const gone = new Set(ids);
+  let again = true;
+  while (again) {
+    again = false;
+    well().extra.forEach(x => { if (gone.has(x.after) && !gone.has(x.id)) { gone.add(x.id); again = true; } });
+  }
+  return gone;
+}
+function forget(gone){
+  const w = well();
+  gone.forEach(id => delete w.facts[id]);
+  w.extra = w.extra.filter(x => !gone.has(x.id));
+}
+// забой и примечание интервала бурения хранятся под номером его первой операции
+function rekey(old, now){
+  const g = well().groups;
+  if (g && old !== now && g[old]) { g[now] = g[old]; delete g[old]; }
+}
+
+const at = p => Object.entries(p).map(([k, v]) => `data-${k}="${v}"`).join(' ');
+const ctrl = p => `<span class="ed-ctrl"><button type="button" data-act="up" ${at(p)} title="Выше">↑</button><button type="button" data-act="down" ${at(p)} title="Ниже">↓</button><button type="button" data-act="del" ${at(p)} title="Удалить">✕</button></span>`;
+const opHtml = (op, p) => `<div class="ed-op">
+  <label class="ed-name">Операция<textarea rows="2" data-f="name" ${at(p)}>${esc(op.name)}</textarea></label>
+  <label class="ed-hrs">План, ч<input data-f="plan" inputmode="decimal" ${at(p)} value="${fmt(op.plan)}"></label>${ctrl(p)}</div>`;
+const groupHtml = (g, s, i) => `<div class="ed-group">
+  <div class="ed-op"><label class="ed-name">Интервал бурения<textarea rows="2" data-f="group" data-s="${s}" data-i="${i}">${esc(g.group)}</textarea></label>
+   <span class="ed-static">план, ч<b data-gsum="${s}-${i}">${fmt(g.plan)}</b></span>${ctrl({s, i})}</div>
+  <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j})).join('')}
+   <div class="actions"><button type="button" data-act="addsub" data-s="${s}" data-i="${i}">+ Операция в интервале</button></div></div></div>`;
+function stageHtml(s, n){
+  const isOpen = open.has(s), count = s.items.reduce((a, i) => a + (i.group ? i.items.length : 1), 0);
+  return `<section class="card ed-stage ${isOpen ? 'open' : ''}">
+   <div class="ed-bar">
+    <button type="button" class="ed-tog" data-act="tog" data-s="${n}" aria-expanded="${isOpen}" title="Развернуть или свернуть">${isOpen ? '▾' : '▸'}</button>
+    <label class="ed-title">Этап<input data-f="title" data-s="${n}" value="${esc(s.title)}"></label>
+    <span class="ed-static">план, ч<b data-sum="${n}">${fmt(s.total)}</b></span>${ctrl({s:n})}
+   </div>
+   ${isOpen ? `<div class="ed-body">${s.items.map((it, i) => it.group ? groupHtml(it, n, i) : opHtml(it, {s:n, i})).join('')}
+     <div class="actions"><button type="button" data-act="addop" data-s="${n}">+ Операция</button><button type="button" data-act="addgroup" data-s="${n}">+ Интервал бурения</button></div></div>`
+   : `<div class="small ed-count">Операций: ${count}</div>`}
+  </section>`;
+}
+function newForm(){
+  const bases = Object.keys(db.wells).filter(k => db.wells[k].plan || BUILTIN[k])
+    .map(k => `<option value="${esc(k)}">№${esc(db.wells[k].meta.well)} · ${esc(db.wells[k].meta.field)}</option>`).join('');
+  return `<form class="card" id="nf"><h2>Новая скважина</h2>
+   <div class="grid">
+    <label>Месторождение<input name="field" required></label>
+    <label>Скважина №<input name="well" required></label>
+    <label>Заказчик<input name="client"></label>
+    <label>Начало работ<input name="start" type="datetime-local"></label>
+    <label class="wide">План за основу<select name="base"><option value="">Пустой: этапы добавлю сам</option>${bases}</select></label>
+   </div>
+   <p class="small">Если взять план другой скважины, этапы и операции скопируются без записей факта, а потом их можно менять.</p>
+   <div class="actions"><button class="main">Создать скважину</button><button type="button" data-act="nfcancel">Отмена</button></div></form>`;
+}
+function renderWells(){
+  $('#wells').innerHTML = Object.entries(db.wells).map(([k, w]) =>
+    `<button type="button" data-well="${esc(k)}" class="${!creating && k === cur ? 'active' : ''}"><span>№${esc(w.meta.well)} · ${esc(w.meta.field)}</span><small>${esc(w.meta.client || 'заказчик не указан')}</small></button>`).join('') +
+    `<button type="button" data-new="1" class="${creating ? 'active' : ''}">+ Новая скважина</button>`;
+}
+function renderEditor(){
+  if (creating) { $('#editor').innerHTML = newForm(); $('#nf').elements.field.focus(); return; }
+  const w = well(), m = w.meta, fixed = !!BUILTIN[cur];
+  let html = `<div class="card"><div class="grid">
+    <label>Месторождение<input data-meta="field" value="${esc(m.field)}" ${fixed ? 'disabled' : ''}></label>
+    <label>Скважина №<input data-meta="well" value="${esc(m.well)}" ${fixed ? 'disabled' : ''}></label>
+    <label>Заказчик<input data-meta="client" value="${esc(m.client)}"></label>
+    <label>Начало работ<input data-meta="start" type="datetime-local" value="${esc(m.start)}"></label></div>
+    ${fixed ? '<p class="small">Месторождение и номер зашитой в страницу скважины менять нельзя.</p>' : ''}
+    <div class="actions"><button type="button" class="main" data-act="tojournal">Открыть в журнале</button>
+    ${fixed ? '' : '<button type="button" data-act="delwell">Удалить скважину</button>'}</div></div>`;
+  if (!w.plan) html += `<div class="card"><b>План этой скважины зашит в страницу, поэтому здесь его не изменить.</b>
+    <p class="small">Чтобы поменять этапы и операции, нажми «+ Новая скважина» и выбери её план в поле «План за основу».</p></div>`;
+  else html += `<h2>Этапы и операции <small>всего <span id="total">${fmt(w.plan.reduce((a, s) => a + s.total, 0))}</span> ч</small></h2>` +
+    w.plan.map(stageHtml).join('') + '<div class="actions"><button type="button" class="main" data-act="addstage">+ Этап</button></div>';
+  $('#editor').innerHTML = html;
+  if (focus) { // только что добавленное поле: ставим в него курсор
+    const sel = `[data-f="${focus.f}"][data-s="${focus.s}"]` + (focus.i !== undefined ? `[data-i="${focus.i}"]` : '') + (focus.j !== undefined ? `[data-j="${focus.j}"]` : ':not([data-j])');
+    const el = $(sel); if (el) { el.focus(); el.select(); }
+    focus = null;
+  }
+}
+const render = () => { renderWells(); renderEditor(); };
+
+// суммы обновляем на месте, чтобы не сбить курсор в соседнем поле
+function refreshSums(){
+  const w = well();
+  document.querySelectorAll('[data-sum]').forEach(el => el.textContent = fmt(w.plan[+el.dataset.sum].total));
+  document.querySelectorAll('[data-gsum]').forEach(el => { const [s, i] = el.dataset.gsum.split('-'); el.textContent = fmt(w.plan[+s].items[+i].plan); });
+  $('#total').textContent = fmt(w.plan.reduce((a, s) => a + s.total, 0));
+}
+function field(el){
+  const d = el.dataset, w = well();
+  const obj = d.j !== undefined ? w.plan[+d.s].items[+d.i].items[+d.j] : d.i !== undefined ? w.plan[+d.s].items[+d.i] : w.plan[+d.s];
+  if (d.f === 'plan') {
+    const h = hours(el.value);
+    if (isNaN(h)) { alert('Впиши часы, например 1,5 или 1:30'); el.value = fmt(obj.plan); return; }
+    obj.plan = h; el.value = fmt(h);
+  } else {
+    const t = el.value.trim();
+    if (!t) { alert('Название не может быть пустым'); el.value = obj[d.f]; return; }
+    obj[d.f] = t;
+  }
+  totals(w.plan); store(); refreshSums();
+}
+function meta(el){
+  const w = well(), k = el.dataset.meta, v = el.value.trim();
+  if (k === 'field' || k === 'well') {
+    if (!v) { alert('Это поле нужно заполнить'); el.value = w.meta[k]; return; }
+    const m = {...w.meta, [k]: v}, nk = wellKey(m);
+    if (nk !== cur && db.wells[nk]) { alert('Такая скважина уже есть'); el.value = w.meta[k]; return; }
+    w.meta = m;
+    if (nk !== cur) { db.wells[nk] = w; delete db.wells[cur]; if (db.current === cur) db.current = nk; cur = nk; }
+  } else w.meta[k] = v;
+  store(); renderWells();
+}
+function act(a, d){
+  const w = well();
+  if (a === 'nfcancel') { creating = false; render(); return; }
+  if (a === 'tojournal') { db.current = cur; store(); location.href = 'journal.html'; return; }
+  if (a === 'delwell') {
+    const n = Object.keys(w.facts).length;
+    if (!confirm(`Удалить скважину №${w.meta.well} (${w.meta.field})${n ? ' вместе с записями факта' : ''}?`)) return;
+    delete db.wells[cur];
+    if (db.current === cur) db.current = wellKey(HOME);
+    cur = db.current; store(); render(); return;
+  }
+  const s = d.s !== undefined ? +d.s : null, i = d.i !== undefined ? +d.i : null, j = d.j !== undefined ? +d.j : null;
+  const stage = s === null ? null : w.plan[s];
+  const group = i !== null && stage.items[i].group ? stage.items[i] : null;
+  const blank = id => ({id, name:'Новая операция', depth:0, plan:0});
+  if (a === 'addstage') { const st = {title:'Новый этап', total:0, items:[]}; w.plan.push(st); open.add(st); focus = {f:'title', s:w.plan.length - 1}; }
+  else if (a === 'tog') open.has(stage) ? open.delete(stage) : open.add(stage);
+  else if (a === 'addop') { stage.items.push(blank(nextIds(1)[0])); open.add(stage); focus = {f:'name', s, i:stage.items.length - 1}; }
+  else if (a === 'addgroup') {
+    const ids = nextIds(DRILL.length);
+    stage.items.push({group:'Бурение (интервал)', depth:0, plan:0, items:DRILL.map((name, k) => ({id:ids[k], name, depth:0, plan:0}))});
+    open.add(stage); focus = {f:'group', s, i:stage.items.length - 1};
+  }
+  else if (a === 'addsub') { group.items.push(blank(nextIds(1)[0])); focus = {f:'name', s, i, j:group.items.length - 1}; }
+  else if (a === 'up' || a === 'down') {
+    const arr = j !== null ? group.items : i !== null ? stage.items : w.plan;
+    const k = j ?? i ?? s, to = k + (a === 'up' ? -1 : 1);
+    if (to < 0 || to >= arr.length) return;
+    const old = j !== null ? group.items[0].id : null;
+    [arr[k], arr[to]] = [arr[to], arr[k]];
+    if (j !== null) rekey(old, group.items[0].id);
+  }
+  else if (a === 'del') {
+    const oneOfMany = j !== null && group.items.length > 1; // в интервале должна остаться хоть одна операция
+    let ids, label;
+    if (oneOfMany) { ids = [group.items[j].id]; label = group.items[j].name; }
+    else if (i !== null) { const it = stage.items[i]; ids = it.group ? it.items.map(o => o.id) : [it.id]; label = it.group || it.name; }
+    else { ids = stage.items.flatMap(it => it.group ? it.items : [it]).map(o => o.id); label = stage.title; }
+    const gone = forgetSet(ids), n = [...gone].filter(id => w.facts[id]).length;
+    if (!confirm(`Удалить «${clip(label, 60)}»?` + (n ? ` Записи факта (${n}) тоже пропадут.` : ''))) return;
+    forget(gone);
+    if (oneOfMany) { const old = group.items[0].id; group.items.splice(j, 1); rekey(old, group.items[0].id); }
+    else if (i !== null) { if (group && w.groups) delete w.groups[group.items[0].id]; stage.items.splice(i, 1); }
+    else { stage.items.forEach(it => { if (it.group && w.groups) delete w.groups[it.items[0].id]; }); w.plan.splice(s, 1); }
+  }
+  totals(w.plan); store(); render();
+}
+$('#wells').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.new) creating = true; else { creating = false; cur = b.dataset.well; }
+  render();
+};
+$('#editor').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (b) act(b.dataset.act, b.dataset);
+});
+$('#editor').addEventListener('change', e => {
+  if (e.target.dataset.meta) meta(e.target);
+  else if (e.target.dataset.f) field(e.target);
+});
+$('#editor').addEventListener('submit', e => {
+  if (e.target.id !== 'nf') return;
+  e.preventDefault();
+  const el = e.target.elements, v = n => el[n].value.trim();
+  const m = {field:v('field'), well:v('well'), client:v('client'), start:el.start.value};
+  if (!m.field || !m.well) { alert('Впиши месторождение и номер скважины'); return; }
+  const key = wellKey(m);
+  if (db.wells[key]) { alert(`Скважина №${m.well} на месторождении «${m.field}» уже есть`); return; }
+  const plan = el.base.value ? structuredClone(planOfKey(el.base.value)) : [];
+  totals(plan);
+  db.wells[key] = {meta:m, plan, facts:{}, extra:[], groups:{}};
+  cur = key; creating = false; store(); render();
+});
+$('#menu').onclick = () => document.body.classList.toggle('open');
+// журнал в другой вкладке записал данные: перечитываем, чтобы не затереть их
+addEventListener('storage', e => { if (e.key === KEY) location.reload(); });
+render();
+</script>
+</body>
+</html>
