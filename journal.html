@@ -13,7 +13,6 @@
 <nav>
  <b>Буровой журнал</b>
  <a href="#top" class="here">Журнал</a>
- <div id="links"></div>
  <hr>
  <a href="admin.html">Админ-панель</a>
  <a href="index2.html">Калькулятор</a>
@@ -301,7 +300,6 @@ function render(){
   $('#head').innerHTML = `<div class="wide">` + (m.client ? `<div class="client">Заказчик: ${esc(m.client)}</div>` : '') +
     `<div class="wtitle">Скважина №${esc(m.well)} · ${esc(m.field)}</div>` +
     `<div class="startrow small"><span>Начало работ:</span><input type="datetime-local" id="start" value="${esc(m.start)}"></div></div>`;
-  $('#links').innerHTML = planOf().map((s, n) => `<a href="#s${n}">${esc(s.title)}</a>`).join('');
   $('#journal').innerHTML = planOf().map((s, n) => stageCard(s, n, withExtra)).join('');
   summary();
 }

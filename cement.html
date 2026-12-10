@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Цементирование (черновик)</title>
+<link rel="icon" type="image/png" href="icon/favicon-96x96.png">
+<link rel="apple-touch-icon" href="icon/apple-touch-icon.png">
+<link rel="stylesheet" href="common.css">
+<style>
+/* черновик страницы: позже стили и код переедут в калькулятор */
+main{max-width:1240px}
+.cem{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:16px;align-items:start}
+.cem .scheme{position:sticky;top:16px;margin-bottom:0}
+.card h3{margin:0 0 10px;font-size:15px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.fields label{margin:0}
+.fields label small{color:#889}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.res .big{font-size:19px}
+.res .big small{font-size:12px;font-weight:normal;color:#667}
+table.parts{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+table.parts td{padding:5px 0;border-top:1px solid #e0e4ea}
+table.parts td:last-child{text-align:right;white-space:nowrap}
+table.parts tr.sum td{font-weight:bold}
+.warn{margin:0 0 10px;padding:8px 10px;border-left:3px solid #c0262d;background:#fff6f6;font-size:13px;color:#7a1f24}
+.note2{font-size:12px;color:#667;margin:10px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:12px;color:#445}
+.legend i{display:inline-block;width:14px;height:14px;margin-right:5px;vertical-align:-3px;border:1px solid #889}
+#sch{display:block;width:100%;height:auto}
+@media(max-width:1100px){.cem{grid-template-columns:1fr}.cem .scheme{position:static}}
+</style>
+</head>
+<body>
+<button id="menu" type="button">☰ Меню</button>
+<nav>
+ <b>Буровой журнал</b>
+ <a href="journal.html">Журнал</a>
+ <a href="admin.html">Админ-панель</a>
+ <a href="index2.html">Калькулятор</a>
+ <a href="cement.html" class="here">Цементирование</a>
+</nav>
+<main>
+<h1>Цементирование <small class="small">черновик</small></h1>
+<div class="cem">
+ <div>
+  <div class="card">
+   <h3>Скважина и предыдущая колонна</h3>
+   <div class="fields">
+    <label>Забой, м<input id="H" inputmode="decimal" autocomplete="off" value="1185"></label>
+    <label>Предыдущая колонна: диаметр, мм<input id="D1" inputmode="decimal" autocomplete="off" value="177.8"></label>
+    <label>Толщина стенки, мм<input id="t1" inputmode="decimal" autocomplete="off" value="8.05"></label>
+    <label>Башмак предыдущей колонны, м<input id="h1" inputmode="decimal" autocomplete="off" value="326"></label>
+   </div>
+  </div>
+  <div class="card">
+   <h3>Ствол и спускаемая колонна</h3>
+   <div class="fields">
+    <label>Диаметр долота, мм<input id="Dd" inputmode="decimal" autocomplete="off" value="139.7"></label>
+    <label>Коэффициент кавернозности<input id="Kk" inputmode="decimal" autocomplete="off" value="1.15"></label>
+    <label>Колонна: диаметр, мм<input id="d" inputmode="decimal" autocomplete="off" value="114.3"></label>
+    <label>Толщина стенки, мм<input id="tw" inputmode="decimal" autocomplete="off" value="6.4"></label>
+    <label>Башмак колонны, м<input id="hk" inputmode="decimal" autocomplete="off" value="1185"></label>
+    <label>Стакан над башмаком, м<input id="st" inputmode="decimal" autocomplete="off" value="10"></label>
+   </div>
+  </div>
+  <div class="card">
+   <h3>Раствор и цемент</h3>
+   <div class="fields">
+    <label>Кровля цемента, м <small>(0 — до устья)</small><input id="hv" inputmode="decimal" autocomplete="off" value="0"></label>
+    <label>Плотность сухого цемента, г/см³<input id="rc" inputmode="decimal" autocomplete="off" value="3.15"></label>
+    <label>Водоцементное отношение В/Ц<input id="wc" inputmode="decimal" autocomplete="off" value="0.5"></label>
+    <label>Запас раствора, %<input id="res" inputmode="decimal" autocomplete="off" value="5"></label>
+    <label>Плотность бурового раствора, г/см³<input id="rb" inputmode="decimal" autocomplete="off" value="1.15"></label>
+    <label>Плотность продавки, г/см³<input id="rp" inputmode="decimal" autocomplete="off" value="1.0"></label>
+   </div>
+  </div>
+  <div class="card">
+   <h3>Расчёт</h3>
+   <div id="warn"></div>
+   <div class="res" id="res_out"></div>
+   <table class="parts" id="parts"></table>
+   <p class="note2">Черновик. Ствол вертикальный, глубины по вертикали. Кавернозность учитывается только в открытом стволе. Объёмы без учёта сжимаемости и потерь на трение.</p>
+  </div>
+ </div>
+ <div class="card scheme">
+  <h3>Схема после цементирования</h3>
+  <svg id="sch" viewBox="0 0 400 700" role="img" aria-label="Схема скважины"></svg>
+  <div class="legend">
+   <span><i style="background:#aeb4bc"></i>цемент</span>
+   <span><i style="background:#e3c79a"></i>буровой раствор</span>
+   <span><i style="background:#a9d3f5"></i>продавка</span>
+   <span><i style="background:#3c4a5f"></i>сталь</span>
+  </div>
+ </div>
+</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const num = id => parseFloat(String($('#' + id).value).replace(',', '.'));
+const f = (n, k = 2) => n.toFixed(k).replace('.', ',');
+const g = n => String(Math.round(n * 10) / 10).replace('.', ','); // глубины и диаметры: до десятых, без хвоста
+const area = d => Math.PI * d * d / 4 / 1e6; // диаметр, мм -> площадь, м²
+const IDS = ['H','D1','t1','h1','Dd','Kk','d','tw','hk','st','hv','rc','wc','res','rb','rp'];
+const MAYBE_ZERO = ['hv','st','res']; // остальные должны быть больше нуля
+
+function calc(p){
+  const D1in = p.D1 - 2 * p.t1, din = p.d - 2 * p.tw;
+  const cased = Math.max(0, Math.min(p.h1, p.hk) - p.hv);          // цемент в затрубе внутри предыдущей колонны
+  const openTop = Math.max(p.hv, p.h1), open = Math.max(0, p.hk - openTop); // цемент в открытом стволе
+  const v = {
+    cased: (area(D1in) - area(p.d)) * cased,
+    open: (area(p.Dd) * p.Kk - area(p.d)) * open,
+    below: p.H > p.hk ? area(p.Dd) * p.Kk * (p.H - p.hk) : 0,       // ниже башмака до забоя
+    stakan: area(din) * p.st                                          // цементный стакан внутри колонны
+  };
+  v.net = v.cased + v.open + v.below + v.stakan;
+  v.total = v.net * (1 + p.res / 100);
+  const rho = (1 + p.wc) / (1 / p.rc + p.wc);                         // плотность раствора, вода 1 г/см³
+  const cementPerM3 = rho / (1 + p.wc);                               // т сухого цемента на 1 м³ раствора
+  const mass = v.total * cementPerM3;
+  const press = area(din) * (p.hk - p.st);                            // продавка до стоп-кольца
+  const pAnn = (p.rb * p.hv + rho * (p.hk - p.hv)) * 9.81 / 1000;     // давление у башмака со стороны затруба, МПа
+  const pIn = (p.rp * (p.hk - p.st) + rho * p.st) * 9.81 / 1000;      // и со стороны колонны
+  return {v, rho, mass, water:mass * p.wc, press, dP:pAnn - pIn, height:p.hk - p.hv, D1in, din};
+}
+function checks(p, c){
+  const w = [];
+  if (c.D1in <= p.Dd) w.push('Долото не проходит в предыдущую колонну.');
+  if (p.d >= c.D1in) w.push('Колонна не проходит в предыдущую.');
+  if (p.d >= p.Dd) w.push('Колонна не помещается в ствол.');
+  if (2 * p.t1 >= p.D1 || 2 * p.tw >= p.d) w.push('Толщина стенки больше радиуса трубы.');
+  if (p.hk > p.H) w.push('Башмак колонны глубже забоя.');
+  if (p.hk <= p.h1) w.push('Башмак колонны выше башмака предыдущей: схема и расчёт приблизительные.');
+  if (p.hv >= p.hk) w.push('Кровля цемента не выше башмака колонны.');
+  if (p.st >= p.hk) w.push('Стакан длиннее колонны.');
+  return w;
+}
+function render(){
+  const p = Object.fromEntries(IDS.map(id => [id, num(id)]));
+  const bad = IDS.filter(id => !isFinite(p[id]) || p[id] < 0 || (!MAYBE_ZERO.includes(id) && p[id] === 0));
+  if (bad.length) {
+    $('#warn').innerHTML = '<div class="warn">Заполни все поля числами больше нуля (кровля цемента, стакан и запас могут быть нулём).</div>';
+    $('#res_out').innerHTML = ''; $('#parts').innerHTML = ''; $('#sch').innerHTML = '';
+    return;
+  }
+  const c = calc(p), w = checks(p, c);
+  $('#warn').innerHTML = w.map(t => `<div class="warn">${t}</div>`).join('');
+  const cell = (t, v, u) => `<div><label>${t}</label><div class="big">${v}${u ? ` <small>${u}</small>` : ''}</div></div>`;
+  $('#res_out').innerHTML =
+    cell('Цементный раствор с запасом', f(c.v.total), 'м³') + cell('Сухой цемент', f(c.mass), 'т') +
+    cell('Вода затворения', f(c.water), 'м³') + cell('Плотность раствора', f(c.rho), 'г/см³') +
+    cell('Продавка до стоп-кольца', f(c.press), 'м³') + cell('Высота цемента в затрубе', g(c.height), 'м') +
+    cell('Разность давлений к концу продавки', f(c.dP), 'МПа');
+  const row = (t, n, cls = '') => `<tr class="${cls}"><td>${t}</td><td>${f(n)} м³</td></tr>`;
+  $('#parts').innerHTML = row('Затруб в предыдущей колонне', c.v.cased) + row('Затруб в открытом стволе', c.v.open) +
+    row('Ниже башмака до забоя', c.v.below) + row('Стакан в колонне', c.v.stakan) + row('Итого без запаса', c.v.net, 'sum') +
+    row(`С запасом ${g(p.res)}%`, c.v.total, 'sum');
+  $('#sch').innerHTML = scheme(p, c);
+}
+
+// схема: глубины в масштабе, диаметры в своём масштабе между собой
+function scheme(p, c){
+  const top = 34, bot = 672, cx = 260;
+  const depthMax = Math.max(p.H, p.hk) * 1.04;
+  const y = m => top + (bot - top) * Math.min(m, depthMax) / depthMax;
+  const mx = Math.max(p.D1, p.Dd, p.d), u = 170 / mx;       // пикселей на миллиметр
+  const half = mm => Math.max(mm, 0) * u / 2;
+  const MUD = '#e3c79a', CEM = '#aeb4bc', DISP = '#a9d3f5', STEEL = '#3c4a5f';
+  const hh = half(p.Dd), hd = half(p.d), hdi = half(c.din), hD1 = half(p.D1), hD1i = half(c.D1in);
+  const x0 = cx - hD1 - 26, x1 = cx + hD1 + 26;
+  const rect = (a, b, ya, yb, fill) => b > a && yb > ya ? `<rect x="${a.toFixed(1)}" y="${ya.toFixed(1)}" width="${(b - a).toFixed(1)}" height="${(yb - ya).toFixed(1)}" fill="${fill}"/>` : '';
+  const both = (inner, outer, ya, yb, fill) => rect(cx + inner, cx + outer, ya, yb, fill) + rect(cx - outer, cx - inner, ya, yb, fill);
+  // затруб: буровой раствор до кровли цемента, ниже цемент
+  const layer = (a, b, outer) => {
+    const mudEnd = Math.min(b, p.hv);
+    return (mudEnd > a ? both(hd, outer, y(a), y(mudEnd), MUD) : '') + both(hd, outer, y(Math.max(a, p.hv)), y(b), CEM);
+  };
+  let s = `<defs>
+    <pattern id="rock" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#ece6da"/><line x1="0" y1="0" x2="0" y2="8" stroke="#cfc6b4" stroke-width="2"/></pattern>
+  </defs>`;
+  s += `<rect x="${x0}" y="${top}" width="${x1 - x0}" height="${bot - top + 8}" fill="url(#rock)"/>`;
+  s += layer(0, Math.min(p.h1, p.hk), hD1i);                    // между колоннами
+  if (p.hk > p.h1) s += layer(p.h1, p.hk, hh);                  // открытый ствол
+  if (p.H > p.hk) s += rect(cx - hh, cx + hh, y(p.hk), y(p.H), CEM); // ниже башмака
+  s += both(hD1i, hD1, y(0), y(p.h1), STEEL);                   // предыдущая колонна
+  s += both(hdi, hd, y(0), y(p.hk), STEEL);                     // спускаемая колонна
+  const stH = Math.max(y(p.hk) - y(p.hk - p.st), p.st > 0 ? 5 : 0);
+  s += rect(cx - hdi, cx + hdi, y(0), y(p.hk) - stH, DISP);     // продавка
+  s += rect(cx - hdi, cx + hdi, y(p.hk) - stH, y(p.hk), CEM);   // стакан
+  s += `<line x1="${cx - hdi}" x2="${cx + hdi}" y1="${y(p.hk)}" y2="${y(p.hk)}" stroke="${STEEL}" stroke-width="3"/>`;
+  s += `<line x1="${x0}" x2="${x1}" y1="${top}" y2="${top}" stroke="#1d2430" stroke-width="2"/>`;
+  // подписи глубин слева, не налезают друг на друга
+  const marks = [{m:0, a:'0 м', b:'устье'}, {m:p.h1, a:g(p.h1) + ' м', b:'башмак Ø' + g(p.D1)}];
+  if (p.hv > 0) marks.push({m:p.hv, a:g(p.hv) + ' м', b:'кровля цемента'});
+  if (p.H > p.hk + 0.5) { marks.push({m:p.hk, a:g(p.hk) + ' м', b:'башмак колонны Ø' + g(p.d)}); marks.push({m:p.H, a:g(p.H) + ' м', b:'забой'}); }
+  else marks.push({m:p.hk, a:g(p.hk) + ' м', b:'башмак колонны Ø' + g(p.d) + ', забой'});
+  marks.sort((a, b) => a.m - b.m);
+  let prev = -99;
+  marks.forEach(k => { k.ty = y(k.m); k.ly = Math.max(k.ty, prev + 30); prev = k.ly; });
+  marks.forEach(k => {
+    s += `<line x1="128" x2="${x0}" y1="${k.ty.toFixed(1)}" y2="${k.ty.toFixed(1)}" stroke="#889" stroke-dasharray="3 3"/>`;
+    s += `<polyline points="118,${k.ly.toFixed(1)} 124,${k.ly.toFixed(1)} 128,${k.ty.toFixed(1)}" fill="none" stroke="#889"/>`;
+    s += `<text x="114" y="${(k.ly - 1).toFixed(1)}" text-anchor="end" font-family="Arial" font-size="13" font-weight="bold" fill="#1d2430">${k.a}</text>`;
+    s += `<text x="114" y="${(k.ly + 11).toFixed(1)}" text-anchor="end" font-family="Arial" font-size="10.5" fill="#667">${k.b}</text>`;
+  });
+  return s;
+}
+document.querySelector('.cem').addEventListener('input', e => {
+  if (e.target.id === 'hk') hkTouched = true;
+  if (e.target.id === 'H' && !hkTouched) $('#hk').value = e.target.value; // башмак по умолчанию на забое
+  render();
+});
+let hkTouched = false;
+$('#menu').onclick = () => document.body.classList.toggle('open');
+render();
+</script>
+</body>
+</html>
