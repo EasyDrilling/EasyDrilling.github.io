@@ -7,6 +7,7 @@
 <link rel="icon" type="image/png" href="icon/favicon-96x96.png">
 <link rel="apple-touch-icon" href="icon/apple-touch-icon.png">
 <link rel="stylesheet" href="common.css">
+<style>main{max-width:1240px}.panel:not(.cem-panel){max-width:900px}</style>
 </head>
 <body>
 <button id="menu" type="button">☰ Меню</button>
@@ -21,7 +22,8 @@
 <button type="button" class="active" onclick="tab('vol', this)">Объем скважины</button>
 <button type="button" onclick="tab('hyd', this)">Гидростатика</button>
 <button type="button" onclick="tab('mech', this)">ГДИ</button>
-<button type="button" onclick="tab('mud', this)">Цементирование</button>
+<button type="button" onclick="tab('cem', this)">Цементирование</button>
+<button type="button" onclick="tab('plg', this)">Цементный мост</button>
 </div>
 
 
@@ -85,16 +87,10 @@
 </div>
 
                       <!-- Цементирование -->
-<div id="mud" class="card panel">
-<label>Диаметр D (мм)</label>
-<input id="mud_d" type="text" inputmode="decimal" autocomplete="off" value="245">
-<label>Глубина H (м)</label>
-<input id="mud_h" type="text" inputmode="decimal" autocomplete="off" value="3000">
-<label>Плотность rho (г/см3)</label>
-<input id="mud_rho" type="text" inputmode="decimal" autocomplete="off" value="1.18">
-<div class="out" id="mud_out">0</div>
-<button type="button" class="go" onclick="calcMud()">Рассчитать</button>
-</div>
+<div id="cem" class="card panel cem-panel"></div>
+
+                      <!-- Установка цементного моста -->
+<div id="plg" class="card panel cem-panel"></div>
 </main>
 <script>
 function val(id){return parseFloat(document.getElementById(id).value.replace(",","."));}     //проверка, замена запятой на точку.
@@ -138,13 +134,246 @@ var q=v/t;
 out.innerHTML='<p>Расход Q = '+q.toFixed(2)+' м3/ч</p><p>Кпр = '+(q/p).toFixed(2)+' (м3/ч)/МПа</p>';
 }
 
-function calcMud(){
-var d=val('mud_d'), h=val('mud_h'), rho=val('mud_rho');
-if(isNaN(d)||isNaN(h)||isNaN(rho)||d<=0){document.getElementById('mud_out').innerHTML='Ошибка';return;}
-var vol=d*d*3.14/4*h/1000000;
-var ph=rho*9.81*h/1000;
-document.getElementById('mud_out').innerHTML=vol.toFixed(3)+' м3; P='+ph.toFixed(3)+' МПа';
+//=== Цементирование и цементный мост: общие помощники ===
+var MUD='#e3c79a', CEM='#aeb4bc', DISP='#a9d3f5', STEEL='#3c4a5f';
+function q(n){return String(+n.toFixed(3)).replace('.',',');}          // число для подстановки в формулу
+function f2(n){return n.toFixed(2).replace('.',',');}
+function area(d){return Math.PI*d*d/4/1e6;}                            // Ø в мм -> площадь, м2
+function fld(id,label,v,hint){return '<label>'+label+(hint?' <small>'+hint+'</small>':'')+'<input id="'+id+'" type="text" inputmode="decimal" autocomplete="off" value="'+v+'"></label>';}
+function group(title,fields){return '<div class="grp"><h3>'+title+'</h3><div class="fields">'+fields+'</div></div>';}
+function cell(t,v,u){return '<div><label>'+t+'</label><div class="big">'+v+(u?' <small>'+u+'</small>':'')+'</div></div>';}
+function prow(t,n,cls){return '<tr class="'+(cls||'')+'"><td>'+t+'</td><td>'+f2(n)+' м³</td></tr>';}
+function fl(t){return '<div>'+t+'</div>';}
+function panel(pre,left,legend,note){
+ return '<div class="cem"><div>'+left+'<div class="grp"><h3>Расчёт</h3><div id="'+pre+'_warn"></div><div class="res" id="'+pre+'_out"></div><table class="parts" id="'+pre+'_parts"></table>'+
+  '<div class="formulas" id="'+pre+'_f"></div><p class="note2">'+note+'</p></div></div>'+
+  '<div class="sbox"><h3>Схема</h3><svg id="'+pre+'_sch" viewBox="0 0 400 700" role="img" aria-label="Схема скважины"></svg><div class="legend">'+legend+'</div></div></div>';
 }
+function readAll(pre,ids,zeroOk){
+ var p={bad:false};
+ ids.forEach(function(id){var v=val(pre+'_'+id); p[id]=v; if(!isFinite(v)||v<0||(v===0&&zeroOk.indexOf(id)<0)) p.bad=true;});
+ return p;
+}
+function showEmpty(pre){
+ document.getElementById(pre+'_warn').innerHTML='<div class="warn">Заполни все поля числами больше нуля (там, где можно, допустим ноль: кровля цемента, стакан, запас, буфер).</div>';
+ ['out','parts','f','sch'].forEach(function(k){document.getElementById(pre+'_'+k).innerHTML='';});
+}
+// раствор: плотность, масса сухого цемента и вода на объём v
+function slurry(p,v){
+ var rho=(1+p.wc)/(1/p.rc+p.wc), mass=v*rho/(1+p.wc);
+ return {rho:rho,mass:mass,water:mass*p.wc};
+}
+function slurryF(p,v,s){
+ return fl('<b>ρ<sub>р</sub></b> = (1 + В/Ц) / (1/ρ<sub>ц</sub> + В/Ц) = (1 + '+q(p.wc)+') / (1/'+q(p.rc)+' + '+q(p.wc)+') = '+f2(s.rho)+' г/см³')+
+  fl('<b>G<sub>ц</sub></b> = V<sub>ц</sub>·ρ<sub>р</sub> / (1 + В/Ц) = '+f2(v)+'·'+f2(s.rho)+' / (1 + '+q(p.wc)+') = '+f2(s.mass)+' т')+
+  fl('<b>V<sub>в</sub></b> = G<sub>ц</sub>·В/Ц = '+f2(s.mass)+'·'+q(p.wc)+' = '+f2(s.water)+' м³');
+}
+
+//--- схема: общая сцена и подписи глубин
+function scene(pre,depthTo,widths){
+ var S={top:34,bot:672,cx:260};
+ var dm=depthTo*1.04, u=170/Math.max.apply(null,widths);
+ S.y=function(m){return S.top+(S.bot-S.top)*Math.min(Math.max(m,0),dm)/dm;};
+ S.half=function(mm){return Math.max(mm,0)*u/2;};
+ S.rect=function(a,b,ya,yb,fill){return (b>a&&yb>ya)?'<rect x="'+a.toFixed(1)+'" y="'+ya.toFixed(1)+'" width="'+(b-a).toFixed(1)+'" height="'+(yb-ya).toFixed(1)+'" fill="'+fill+'"/>':'';};
+ S.both=function(inner,outer,ya,yb,fill){return S.rect(S.cx+inner,S.cx+outer,ya,yb,fill)+S.rect(S.cx-outer,S.cx-inner,ya,yb,fill);};
+ S.rock=function(x0,x1){
+  return '<defs><pattern id="rock_'+pre+'" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#ece6da"/><line x1="0" y1="0" x2="0" y2="8" stroke="#cfc6b4" stroke-width="2"/></pattern></defs>'+
+   '<rect x="'+x0+'" y="'+S.top+'" width="'+(x1-x0)+'" height="'+(S.bot-S.top+8)+'" fill="url(#rock_'+pre+')"/>';
+ };
+ S.labels=function(x0,marks){
+  var s='',prev=-99;
+  marks.sort(function(a,b){return a.m-b.m;});
+  marks.forEach(function(k){k.ty=S.y(k.m);k.ly=Math.max(k.ty,prev+30);prev=k.ly;});
+  marks.forEach(function(k){
+   s+='<line x1="128" x2="'+x0+'" y1="'+k.ty.toFixed(1)+'" y2="'+k.ty.toFixed(1)+'" stroke="#889" stroke-dasharray="3 3"/>';
+   s+='<polyline points="118,'+k.ly.toFixed(1)+' 124,'+k.ly.toFixed(1)+' 128,'+k.ty.toFixed(1)+'" fill="none" stroke="#889"/>';
+   s+='<text x="114" y="'+(k.ly-1).toFixed(1)+'" text-anchor="end" font-family="Arial" font-size="13" font-weight="bold" fill="#1d2430">'+k.a+'</text>';
+   s+='<text x="114" y="'+(k.ly+11).toFixed(1)+'" text-anchor="end" font-family="Arial" font-size="10.5" fill="#667">'+k.b+'</text>';
+  });
+  return s;
+ };
+ return S;
+}
+
+//=== Цементирование обсадной колонны ===
+var CEM_IDS=['H','D1','t1','h1','Dd','Kk','d','tw','hk','st','hv','rc','wc','res','rb','rp'];
+function buildCem(){
+ document.getElementById('cem').innerHTML=panel('cem',
+  group('Скважина и предыдущая колонна',
+   fld('cem_H','Забой, м',1185)+fld('cem_D1','Ø предыдущей колонны, мм',177.8)+fld('cem_t1','Толщина стенки, мм',8.05)+fld('cem_h1','Башмак предыдущей колонны, м',326))+
+  group('Ствол и спускаемая колонна',
+   fld('cem_Dd','Ø долота, мм',139.7)+fld('cem_Kk','Коэффициент кавернозности',1.15)+fld('cem_d','Ø колонны, мм',114.3)+
+   fld('cem_tw','Толщина стенки, мм',6.4)+fld('cem_hk','Башмак колонны, м',1185)+fld('cem_st','Стакан над башмаком, м',10))+
+  group('Раствор и цемент',
+   fld('cem_hv','Кровля цемента, м','0','(0 — до устья)')+fld('cem_rc','Плотность сухого цемента, г/см³',3.15)+fld('cem_wc','Водоцементное отношение В/Ц',0.5)+
+   fld('cem_res','Запас раствора, %',5)+fld('cem_rb','Плотность бурового раствора, г/см³',1.15)+fld('cem_rp','Плотность продавки, г/см³','1.0')),
+  '<span><i style="background:'+CEM+'"></i>цемент</span><span><i style="background:'+MUD+'"></i>буровой раствор</span><span><i style="background:'+DISP+'"></i>продавка</span><span><i style="background:'+STEEL+'"></i>сталь</span>',
+  'Ствол вертикальный, глубины по вертикали. Кавернозность учитывается только в открытом стволе. Без учёта сжимаемости и потерь на трение.');
+ document.getElementById('cem').addEventListener('input',function(e){
+  if(e.target.id==='cem_hk') cemHkTouched=true;
+  if(e.target.id==='cem_H'&&!cemHkTouched) document.getElementById('cem_hk').value=e.target.value;   // башмак по умолчанию на забое
+  calcCem();
+ });
+ calcCem();
+}
+var cemHkTouched=false;
+function calcCem(){
+ var p=readAll('cem',CEM_IDS,['hv','st','res']);
+ if(p.bad){showEmpty('cem');return;}
+ var Din=p.D1-2*p.t1, din=p.d-2*p.tw;
+ var Lc=Math.max(0,Math.min(p.h1,p.hk)-p.hv);                 // цемент в затрубе внутри предыдущей колонны
+ var Lo=Math.max(0,p.hk-Math.max(p.hv,p.h1));                 // цемент в открытом стволе
+ var Lb=Math.max(0,p.H-p.hk);                                 // ниже башмака до забоя
+ var v1=(area(Din)-area(p.d))*Lc, v2=(area(p.Dd)*p.Kk-area(p.d))*Lo, v3=area(p.Dd)*p.Kk*Lb, v4=area(din)*p.st;
+ var net=v1+v2+v3+v4, tot=net*(1+p.res/100);
+ var s=slurry(p,tot);
+ var vpr=area(din)*(p.hk-p.st);                               // продавка до стоп-кольца
+ var g=9.81, pAnn=(p.rb*p.hv+s.rho*(p.hk-p.hv))*g/1000, pIn=(p.rp*(p.hk-p.st)+s.rho*p.st)*g/1000, dP=pAnn-pIn;
+ var w=[];
+ if(Din<=p.Dd) w.push('Долото не проходит в предыдущую колонну.');
+ if(p.d>=Din) w.push('Колонна не проходит в предыдущую.');
+ if(p.d>=p.Dd) w.push('Колонна не помещается в ствол.');
+ if(2*p.t1>=p.D1||2*p.tw>=p.d) w.push('Толщина стенки больше радиуса трубы.');
+ if(p.hk>p.H) w.push('Башмак колонны глубже забоя.');
+ if(p.hk<=p.h1) w.push('Башмак колонны выше башмака предыдущей: схема и расчёт приблизительные.');
+ if(p.hv>=p.hk) w.push('Кровля цемента не выше башмака колонны.');
+ if(p.st>=p.hk) w.push('Стакан длиннее колонны.');
+ document.getElementById('cem_warn').innerHTML=w.map(function(t){return '<div class="warn">'+t+'</div>';}).join('');
+ document.getElementById('cem_out').innerHTML=
+  cell('Цементный раствор с запасом',f2(tot),'м³')+cell('Сухой цемент',f2(s.mass),'т')+cell('Вода затворения',f2(s.water),'м³')+
+  cell('Плотность раствора',f2(s.rho),'г/см³')+cell('Продавка до стоп-кольца',f2(vpr),'м³')+cell('Высота цемента в затрубе',q(p.hk-p.hv),'м')+
+  cell('Разность давлений к концу продавки',f2(dP),'МПа');
+ document.getElementById('cem_parts').innerHTML=prow('Затруб в предыдущей колонне',v1)+prow('Затруб в открытом стволе',v2)+prow('Ниже башмака до забоя',v3)+prow('Стакан в колонне',v4)+prow('Итого без запаса',net,'sum')+prow('С запасом '+q(p.res)+'%',tot,'sum');
+ document.getElementById('cem_f').innerHTML=
+  fl('<b>D<sub>вн</sub></b> = D<sub>1</sub> − 2·t<sub>1</sub> = '+q(p.D1)+' − 2·'+q(p.t1)+' = '+q(Din)+' мм;  <b>d<sub>вн</sub></b> = d − 2·t = '+q(p.d)+' − 2·'+q(p.tw)+' = '+q(din)+' мм')+
+  fl('<b>V<sub>1</sub></b> = π/4·(D<sub>вн</sub>² − d²)·L<sub>1</sub>/10⁶ = π/4·('+q(Din)+'² − '+q(p.d)+'²)·'+q(Lc)+'/10⁶ = '+f2(v1)+' м³,  L<sub>1</sub> = min(h<sub>1</sub>; h<sub>к</sub>) − h<sub>ц</sub>')+
+  fl('<b>V<sub>2</sub></b> = π/4·(D<sub>д</sub>²·К<sub>к</sub> − d²)·L<sub>2</sub>/10⁶ = π/4·('+q(p.Dd)+'²·'+q(p.Kk)+' − '+q(p.d)+'²)·'+q(Lo)+'/10⁶ = '+f2(v2)+' м³,  L<sub>2</sub> = h<sub>к</sub> − max(h<sub>ц</sub>; h<sub>1</sub>)')+
+  fl('<b>V<sub>3</sub></b> = π/4·D<sub>д</sub>²·К<sub>к</sub>·(H − h<sub>к</sub>)/10⁶ = π/4·'+q(p.Dd)+'²·'+q(p.Kk)+'·'+q(Lb)+'/10⁶ = '+f2(v3)+' м³')+
+  fl('<b>V<sub>4</sub></b> = π/4·d<sub>вн</sub>²·h<sub>ст</sub>/10⁶ = π/4·'+q(din)+'²·'+q(p.st)+'/10⁶ = '+f2(v4)+' м³')+
+  fl('<b>V<sub>ц</sub></b> = (V<sub>1</sub> + V<sub>2</sub> + V<sub>3</sub> + V<sub>4</sub>)·(1 + з/100) = '+f2(net)+'·(1 + '+q(p.res)+'/100) = '+f2(tot)+' м³')+
+  slurryF(p,tot,s)+
+  fl('<b>V<sub>пр</sub></b> = π/4·d<sub>вн</sub>²·(h<sub>к</sub> − h<sub>ст</sub>)/10⁶ = π/4·'+q(din)+'²·'+q(p.hk-p.st)+'/10⁶ = '+f2(vpr)+' м³')+
+  fl('<b>ΔP</b> = [ρ<sub>бр</sub>·h<sub>ц</sub> + ρ<sub>р</sub>·(h<sub>к</sub> − h<sub>ц</sub>) − ρ<sub>пр</sub>·(h<sub>к</sub> − h<sub>ст</sub>) − ρ<sub>р</sub>·h<sub>ст</sub>]·g/1000 = ['+q(p.rb)+'·'+q(p.hv)+' + '+f2(s.rho)+'·'+q(p.hk-p.hv)+' − '+q(p.rp)+'·'+q(p.hk-p.st)+' − '+f2(s.rho)+'·'+q(p.st)+']·9,81/1000 = '+f2(dP)+' МПа');
+ document.getElementById('cem_sch').innerHTML=schemeCem(p,Din,din);
+}
+function schemeCem(p,Din,din){
+ var S=scene('cem',Math.max(p.H,p.hk),[p.D1,p.Dd,p.d]), y=S.y, cx=S.cx;
+ var hh=S.half(p.Dd), hd=S.half(p.d), hdi=S.half(din), hD1=S.half(p.D1), hD1i=S.half(Din);
+ var x0=cx-hD1-26, x1=cx+hD1+26;
+ function layer(a,b,outer){            // затруб: буровой раствор до кровли цемента, ниже цемент
+  var mudEnd=Math.min(b,p.hv), r='';
+  if(mudEnd>a) r+=S.both(hd,outer,y(a),y(mudEnd),MUD);
+  return r+S.both(hd,outer,y(Math.max(a,p.hv)),y(b),CEM);
+ }
+ var s=S.rock(x0,x1);
+ s+=layer(0,Math.min(p.h1,p.hk),hD1i);
+ if(p.hk>p.h1) s+=layer(p.h1,p.hk,hh);
+ if(p.H>p.hk) s+=S.rect(cx-hh,cx+hh,y(p.hk),y(p.H),CEM);
+ s+=S.both(hD1i,hD1,y(0),y(p.h1),STEEL);
+ s+=S.both(hdi,hd,y(0),y(p.hk),STEEL);
+ var stH=Math.max(y(p.hk)-y(p.hk-p.st),p.st>0?5:0);
+ s+=S.rect(cx-hdi,cx+hdi,y(0),y(p.hk)-stH,DISP);
+ s+=S.rect(cx-hdi,cx+hdi,y(p.hk)-stH,y(p.hk),CEM);
+ s+='<line x1="'+(cx-hdi)+'" x2="'+(cx+hdi)+'" y1="'+y(p.hk)+'" y2="'+y(p.hk)+'" stroke="'+STEEL+'" stroke-width="3"/>';
+ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+S.top+'" y2="'+S.top+'" stroke="#1d2430" stroke-width="2"/>';
+ var marks=[{m:0,a:'0 м',b:'устье'},{m:p.h1,a:q(p.h1)+' м',b:'башмак Ø'+q(p.D1)}];
+ if(p.hv>0) marks.push({m:p.hv,a:q(p.hv)+' м',b:'кровля цемента'});
+ if(p.H>p.hk+0.5){marks.push({m:p.hk,a:q(p.hk)+' м',b:'башмак колонны Ø'+q(p.d)});marks.push({m:p.H,a:q(p.H)+' м',b:'забой'});}
+ else marks.push({m:p.hk,a:q(p.hk)+' м',b:'башмак колонны Ø'+q(p.d)+', забой'});
+ return s+S.labels(x0,marks);
+}
+
+//=== Установка цементного моста (уравновешенный, через бурильные трубы) ===
+var PLG_IDS=['H','D1','t1','h1','Dd','Kk','dt','tt','Hn','Hv','b1','b2','rc','wc','res','rb','rp'];
+function buildPlg(){
+ document.getElementById('plg').innerHTML=panel('plg',
+  group('Скважина и предыдущая колонна',
+   fld('plg_H','Забой, м',1185)+fld('plg_D1','Ø предыдущей колонны, мм',177.8)+fld('plg_t1','Толщина стенки, мм',8.05)+fld('plg_h1','Башмак предыдущей колонны, м',326)+
+   fld('plg_Dd','Ø долота, мм',139.7)+fld('plg_Kk','Коэффициент кавернозности',1.15))+
+  group('Мост и трубы',
+   fld('plg_Hn','Подошва моста (низ труб), м',1185)+fld('plg_Hv','Кровля моста, м',1085)+
+   fld('plg_dt','Ø бурильных труб, мм',73)+fld('plg_tt','Толщина стенки труб, мм',9)+
+   fld('plg_b1','Буфер перед цементом, м³','0.5')+fld('plg_b2','Буфер после цемента, м³','0.5'))+
+  group('Раствор и цемент',
+   fld('plg_rc','Плотность сухого цемента, г/см³',3.15)+fld('plg_wc','Водоцементное отношение В/Ц',0.5)+fld('plg_res','Запас раствора, %',5)+
+   fld('plg_rb','Плотность бурового раствора, г/см³',1.15)+fld('plg_rp','Плотность продавки, г/см³','1.0')),
+  '<span><i style="background:'+CEM+'"></i>цемент</span><span><i style="background:'+MUD+'"></i>буровой раствор</span><span><i style="background:'+DISP+'"></i>продавка</span><span><i style="background:'+STEEL+'"></i>сталь</span><span><i style="background:#fff;border-color:#c0262d"></i>кровля по плану</span>',
+  'Ствол вертикальный. Трубы спущены до подошвы моста, мост уравновешенный: уровень цемента в трубах и в затрубе одинаковый. Без учёта сжимаемости и потерь на трение. Буфер после цемента считается внутри труб.');
+ document.getElementById('plg').addEventListener('input',function(e){
+  if(e.target.id==='plg_H'&&!plgHnTouched) document.getElementById('plg_Hn').value=e.target.value;   // подошва моста по умолчанию на забое
+  if(e.target.id==='plg_Hn') plgHnTouched=true;
+  calcPlg();
+ });
+ calcPlg();
+}
+var plgHnTouched=false;
+function calcPlg(){
+ var p=readAll('plg',PLG_IDS,['b1','b2','res']);
+ if(p.bad){showEmpty('plg');return;}
+ var Din=p.D1-2*p.t1, dpin=p.dt-2*p.tt, h=p.Hn-p.Hv;
+ var w=[];
+ if(!(h>0)){w.push('Кровля моста должна быть выше подошвы.');h=0.0001;}
+ var Lc=Math.max(0,Math.min(p.Hn,p.h1)-Math.min(p.Hv,p.h1)), Lo=Math.max(0,h-Lc);     // часть моста в колонне и в открытом стволе
+ var v1=area(Din)*Lc, v2=area(p.Dd)*p.Kk*Lo, vm=v1+v2, vc=vm*(1+p.res/100);
+ var s=slurry(p,vc);
+ var Savg=vm/h, Sin=area(dpin), Sout=area(p.dt);
+ var hb=vc/(Sin+Savg-Sout);                                       // высота цемента при равных уровнях
+ var vpr=Sin*(p.Hn-hb)-p.b2;                                      // продавка до равновесия
+ var top=p.Hn-vc/Savg;                                            // кровля моста после подъёма труб
+ if(Din<=p.Dd) w.push('Долото не проходит в предыдущую колонну.');
+ if(p.dt>=Din) w.push('Трубы не проходят в предыдущую колонну.');
+ if(p.dt>=p.Dd) w.push('Трубы не помещаются в ствол.');
+ if(2*p.t1>=p.D1||2*p.tt>=p.dt) w.push('Толщина стенки больше радиуса трубы.');
+ if(p.Hn>p.H) w.push('Подошва моста глубже забоя.');
+ if(vpr<=0) w.push('Объём продавки получился отрицательным: проверь буфер и глубину.');
+ if(p.Hn-hb<=0) w.push('Цемент в равновесии выше устья.');
+ document.getElementById('plg_warn').innerHTML=w.map(function(t){return '<div class="warn">'+t+'</div>';}).join('');
+ document.getElementById('plg_out').innerHTML=
+  cell('Цементный раствор с запасом',f2(vc),'м³')+cell('Сухой цемент',f2(s.mass),'т')+cell('Вода затворения',f2(s.water),'м³')+
+  cell('Плотность раствора',f2(s.rho),'г/см³')+cell('Продавка до равновесия',f2(vpr),'м³')+cell('Высота моста по плану',q(h),'м')+
+  cell('Цемент в трубах и затрубе до подъёма',q(+hb.toFixed(1)),'м')+cell('Кровля моста после подъёма труб',q(+top.toFixed(1)),'м');
+ document.getElementById('plg_parts').innerHTML=prow('Мост в предыдущей колонне',v1)+prow('Мост в открытом стволе',v2)+prow('Итого без запаса',vm,'sum')+prow('С запасом '+q(p.res)+'%',vc,'sum')+prow('Буфер перед и после цемента',p.b1+p.b2);
+ document.getElementById('plg_f').innerHTML=
+  fl('<b>D<sub>вн</sub></b> = D<sub>1</sub> − 2·t<sub>1</sub> = '+q(p.D1)+' − 2·'+q(p.t1)+' = '+q(Din)+' мм;  <b>d<sub>вн</sub></b> = d<sub>т</sub> − 2·t<sub>т</sub> = '+q(p.dt)+' − 2·'+q(p.tt)+' = '+q(dpin)+' мм')+
+  fl('<b>h</b> = H<sub>н</sub> − H<sub>в</sub> = '+q(p.Hn)+' − '+q(p.Hv)+' = '+q(h)+' м')+
+  fl('<b>V<sub>1</sub></b> = π/4·D<sub>вн</sub>²·L<sub>1</sub>/10⁶ = π/4·'+q(Din)+'²·'+q(Lc)+'/10⁶ = '+f2(v1)+' м³,  L<sub>1</sub> — часть моста выше башмака '+q(p.h1)+' м')+
+  fl('<b>V<sub>2</sub></b> = π/4·D<sub>д</sub>²·К<sub>к</sub>·L<sub>2</sub>/10⁶ = π/4·'+q(p.Dd)+'²·'+q(p.Kk)+'·'+q(Lo)+'/10⁶ = '+f2(v2)+' м³,  L<sub>2</sub> — часть моста в открытом стволе')+
+  fl('<b>V<sub>ц</sub></b> = (V<sub>1</sub> + V<sub>2</sub>)·(1 + з/100) = '+f2(vm)+'·(1 + '+q(p.res)+'/100) = '+f2(vc)+' м³')+
+  slurryF(p,vc,s)+
+  fl('<b>h<sub>р</sub></b> = V<sub>ц</sub> / (S<sub>вн</sub> + S<sub>ср</sub> − S<sub>т</sub>) = '+f2(vc)+' / ('+(Sin).toFixed(4).replace('.',',')+' + '+(Savg).toFixed(4).replace('.',',')+' − '+(Sout).toFixed(4).replace('.',',')+') = '+q(+hb.toFixed(1))+' м,  S — площади в м², S<sub>ср</sub> = V<sub>м</sub>/h')+
+  fl('<b>V<sub>пр</sub></b> = S<sub>вн</sub>·(H<sub>н</sub> − h<sub>р</sub>) − V<sub>б2</sub> = '+(Sin).toFixed(4).replace('.',',')+'·('+q(p.Hn)+' − '+q(+hb.toFixed(1))+') − '+q(p.b2)+' = '+f2(vpr)+' м³')+
+  fl('<b>H<sub>в</sub>′</b> = H<sub>н</sub> − V<sub>ц</sub> / S<sub>ср</sub> = '+q(p.Hn)+' − '+f2(vc)+' / '+(Savg).toFixed(4).replace('.',',')+' = '+q(+top.toFixed(1))+' м');
+ document.getElementById('plg_sch').innerHTML=schemePlg(p,Din,dpin,hb);
+}
+function schemePlg(p,Din,dpin,hb){
+ var S=scene('plg',Math.max(p.H,p.Hn),[p.D1,p.Dd,p.dt]), y=S.y, cx=S.cx;
+ var hh=S.half(p.Dd), hd=S.half(p.dt), hdi=S.half(dpin), hD1=S.half(p.D1), hD1i=S.half(Din);
+ var x0=cx-hD1-26, x1=cx+hD1+26, ct=Math.max(0,p.Hn-hb);            // ct — верх цемента до подъёма труб
+ function ann(a,b,fill){               // затруб между трубами и стенкой, с переходом на открытый ствол
+  var r='';
+  if(a<p.h1) r+=S.both(hd,hD1i,y(a),y(Math.min(b,p.h1)),fill);
+  if(b>p.h1) r+=S.both(hd,hh,y(Math.max(a,p.h1)),y(b),fill);
+  return r;
+ }
+ var s=S.rock(x0,x1);
+ s+=S.rect(cx-hD1i,cx+hD1i,y(0),y(Math.min(p.h1,p.H)),MUD);          // ствол заполнен раствором
+ if(p.H>p.h1) s+=S.rect(cx-hh,cx+hh,y(p.h1),y(p.H),MUD);
+ s+=ann(ct,p.Hn,CEM);
+ s+=S.both(hD1i,hD1,y(0),y(p.h1),STEEL);
+ s+=S.rect(cx-hdi,cx+hdi,y(0),y(ct),DISP);                           // продавка в трубах
+ s+=S.rect(cx-hdi,cx+hdi,y(ct),y(p.Hn),CEM);                         // цемент в трубах
+ s+=S.both(hdi,hd,y(0),y(p.Hn),STEEL);
+ s+='<line x1="'+(cx-hh)+'" x2="'+(cx+hh)+'" y1="'+y(p.Hv)+'" y2="'+y(p.Hv)+'" stroke="#c0262d" stroke-width="1.5" stroke-dasharray="5 3"/>';
+ s+='<line x1="'+x0+'" x2="'+x1+'" y1="'+S.top+'" y2="'+S.top+'" stroke="#1d2430" stroke-width="2"/>';
+ var marks=[{m:0,a:'0 м',b:'устье'},{m:p.h1,a:q(p.h1)+' м',b:'башмак Ø'+q(p.D1)},{m:p.Hv,a:q(p.Hv)+' м',b:'кровля моста (план)'}];
+ if(p.H>p.Hn+0.5){marks.push({m:p.Hn,a:q(p.Hn)+' м',b:'подошва, низ труб Ø'+q(p.dt)});marks.push({m:p.H,a:q(p.H)+' м',b:'забой'});}
+ else marks.push({m:p.Hn,a:q(p.Hn)+' м',b:'подошва моста, забой'});
+ return s+S.labels(x0,marks);
+}
+buildCem();
+buildPlg();
+
 calcVol();
 </script>
 <script>document.getElementById('menu').onclick=function(){document.body.classList.toggle('open');};</script>
