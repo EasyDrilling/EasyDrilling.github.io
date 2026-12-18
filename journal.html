@@ -289,20 +289,11 @@ function modeBox(m, guessed){
     <label>Давление, МПа<input name="press" inputmode="decimal" value="${v('press')}"></label>
     <label>Проходка, м<input name="drilled" inputmode="decimal" value="${v('drilled')}"></label></div></div>`;
 }
-function row(op, inner){
-  const f = state.facts[op.id];
-  const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
-  let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
-    <span class="name"><span class="time">${inner ? '' : f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
-    <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
-    <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
-    ${inner ? '' : `<span class="num"><i>забой</i>${esc(f?.depth || '—')}</span>`}</button>`;
-  if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
-  if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
-  if (f && isMech(op)) html += mechDays(op, f);
-  (f?.npv || []).forEach(n => html += `<div class="npvline"><b>НПВ · ${esc(n.type)} · ${fmt(n.hours)} ч</b>${n.who ? ' · ' + esc(n.who) : ''}${n.reason ? `<div>${esc(n.reason)}</div>` : ''}</div>`);
+// формы операций работают и в журнале, и в сводке по дням
+function onBoth(type, fn){ $('#journal').addEventListener(type, fn); $('#days').addEventListener(type, fn); }
+function formHtml(op, inner, f){
   const auto = clock(TL[op.id]?.start);
-  if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}" ${f?.from ? 'data-pinned="1"' : ''}>
+  return `<form class="form" data-id="${esc(op.id)}" ${f?.from ? 'data-pinned="1"' : ''}>
     <div class="grid">
      <label>Факт, часов (1,5 или 1:30)<input name="hours" inputmode="decimal" value="${f ? fmt(f.hours) : ''}"></label>
      ${inner ? '' : `<label>с<input name="from" type="text" inputmode="numeric" maxlength="5" placeholder="чч:мм" autocomplete="off" value="${esc(auto)}"></label>
@@ -321,6 +312,20 @@ function row(op, inner){
      <button type="button" data-extra="${esc(op.id)}">+ Вне плана после этой</button>
      <button type="button" data-del="${esc(op.id)}">${op.extra ? 'Удалить' : 'Очистить'}</button>
     </div></form>`;
+}
+function row(op, inner){
+  const f = state.facts[op.id];
+  const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
+  let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
+    <span class="name"><span class="time">${inner ? '' : f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
+    <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
+    <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
+    ${inner ? '' : `<span class="num"><i>забой</i>${esc(f?.depth || '—')}</span>`}</button>`;
+  if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
+  if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
+  if (f && isMech(op)) html += mechDays(op, f);
+  (f?.npv || []).forEach(n => html += `<div class="npvline"><b>НПВ · ${esc(n.type)} · ${fmt(n.hours)} ч</b>${n.who ? ' · ' + esc(n.who) : ''}${n.reason ? `<div>${esc(n.reason)}</div>` : ''}</div>`);
+  if (openId === op.id) html += formHtml(op, inner, f);
   return html + '</div>';
 }
 // интервал бурения: карточка как у всех, но факт складывается из операций внутри
@@ -450,7 +455,7 @@ $('#closeAll').onclick = () => {
 $('#vStages').onclick = () => { view = 'stages'; render(); };
 $('#vDays').onclick = () => { view = 'days'; openId = null; render(); };
 
-$('#journal').addEventListener('click', e => {
+onBoth('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.stage !== undefined) {
     const key = db.current + '#' + b.dataset.stage;
@@ -481,14 +486,14 @@ $('#journal').addEventListener('click', e => {
   }
 });
 // недописанное время приводим к чч:мм, когда уходят из поля
-$('#journal').addEventListener('change', e => {
+onBoth('change', e => {
   const i = e.target;
   if (!['from','to'].includes(i.name) || isTime(i.value)) return;
   const t = norm(i.value);
   if (t === null) { alert('Время пишется от 00:00 до 23:59'); i.value = ''; } else i.value = t;
   i.dispatchEvent(new Event('input', {bubbles:true}));
 });
-$('#journal').addEventListener('input', e => {
+onBoth('input', e => {
   const t = e.target;
   if (['from','to'].includes(t.name)) {
     if (/^\d{4}$/.test(t.value)) t.value = t.value.slice(0, 2) + ':' + t.value.slice(2);
@@ -501,7 +506,7 @@ $('#journal').addEventListener('input', e => {
     e.target.form.querySelector('.hint').hidden = !e.target.form.from || !!e.target.form.from.value;
   }
 });
-$('#journal').addEventListener('submit', e => {
+onBoth('submit', e => {
   e.preventDefault();
   const f = e.target;
   const metres = v => parseFloat(String(v).replace(',', '.')) || 0;
@@ -656,6 +661,14 @@ function daysData(){
   return days;
 }
 const rowMode = r => { const m = r.mode || (r.drilled > 0 ? {} : null); return m ? modeText({...m, drilled:r.drilled}, r.hours) : ''; };
+const chip = (id, label) => `<button type="button" class="chip ${openId === id ? 'on' : ''}" data-open="${esc(id)}">${label}</button>`;
+// форма операции под строкой; операция может идти несколько суток — правка меняет всю операцию
+function dayEdit(id){
+  const op = allOps().find(o => o.id === id);
+  if (!op || openId !== id) return '';
+  const multi = splitDays(TL[id]).length > 1;
+  return (multi ? '<div class="small dhint">Операция идёт несколько суток: часы и время меняются у всей операции, не только за эти сутки.</div>' : '') + formHtml(op, !!groupOf(id), state.facts[id]);
+}
 function dayCard(d){
   const key = db.current + '@' + d.key, isOpen = openDays.has(key), hasNpv = d.npv > 0.005;
   let html = `<section class="stage day ${hasNpv ? 'over' : 'work'} ${isOpen ? 'open' : ''}">
@@ -671,11 +684,12 @@ function dayCard(d){
       if (md) sub.push('Режим бурения: ' + esc(md));
       if (r.cutStart) sub.push('продолжение с прошлых суток');
       if (r.cutEnd) sub.push('продолжается в следующие сутки');
-      return `<div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
+      const ids = r.merged ? r.parts.map(p => p.id) : [r.id];
+      return `<div class="dwrap"><div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
         <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
-        ${r.breakdown ? `<div class="small">в том числе: ${r.breakdown.map(([n, h]) => esc(n) + ' ' + n1(h) + ' ч').join(' · ')}</div>` : ''}
+        ${r.merged ? `<div class="chips"><span class="small">в том числе:</span>${r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('')}</div>` : `<div class="chips">${chip(r.id, '✎ Изменить')}</div>`}
         ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
-        <span class="h">${n1(r.hours)} ч</span></div>`;
+        <span class="h">${n1(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
     }).join('') + '</div>';
     html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;
   }
@@ -709,11 +723,11 @@ async function copyText(t){
 }
 function renderDays(){
   const list = daysData();
-  const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени, новые сверху</span></div>`;
+  const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени и идут сверху вниз</span></div>`;
   if (!state.meta.start) { $('#days').innerHTML = set + '<div class="card">Чтобы разбить журнал на дни, впиши «Начало работ» наверху.</div>'; return; }
   if (!list.length) { $('#days').innerHTML = set + '<div class="card">Пока нет записей: после первой выполненной операции появятся сутки.</div>'; return; }
   if (!seenDays.has(db.current)) { seenDays.add(db.current); openDays.add(db.current + '@' + list.at(-1).key); } // последние сутки раскрыты
-  $('#days').innerHTML = set + list.slice().reverse().map(dayCard).join('');
+  $('#days').innerHTML = set + list.map(dayCard).join('');
 }
 $('#days').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;

@@ -204,3 +204,12 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .mrow input{width:130px;padding:6px 8px;font-size:15px}
 .mcalc{flex:1 1 220px;align-self:center}
 .mcalc b.bad{color:#c0262d}.mcalc b.good{color:#15803d}
+/* сводка по дням: правка операций прямо в сутках */
+.dwrap{border-top:1px solid #e0e4ea}
+.dwrap:first-child{border-top:0}
+.dwrap .drow{border-top:0}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.chip{min-height:32px;padding:4px 10px;border-radius:16px;border:1px solid #c8ced8;background:#f7f8fa;font-size:13px;cursor:pointer}
+.chip.on{background:#2563eb;border-color:#2563eb;color:#fff}
+.dwrap>.form{margin:0 0 8px;background:#fff;border:1px solid #e0e4ea;border-radius:10px}
+.dhint{margin:0 0 6px;padding:6px 8px;border-left:3px solid #c0262d;background:#fff6f6}
