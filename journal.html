@@ -291,7 +291,7 @@ function modeBox(m, guessed){
 }
 // формы операций работают и в журнале, и в сводке по дням
 function onBoth(type, fn){ $('#journal').addEventListener(type, fn); $('#days').addEventListener(type, fn); }
-function formHtml(op, inner, f){
+function formHtml(op, inner, f, simple){ // simple — форма в сводке по дням: «Применить» вместо выбора статуса
   const auto = clock(TL[op.id]?.start);
   return `<form class="form" data-id="${esc(op.id)}" ${f?.from ? 'data-pinned="1"' : ''}>
     <div class="grid">
@@ -306,11 +306,11 @@ function formHtml(op, inner, f){
     <div class="npvs">${(f?.npv || []).map(npvRow).join('')}</div>
     <div class="actions"><button type="button" data-npv-add="1">+ Строка НПВ</button><span class="small">НПВ входит в часы факта</span></div>
     <div class="actions">
-     <button class="main" value="done">Выполнено</button>
+     ${simple ? '<button class="main" value="keep">Применить</button>' : `<button class="main" value="done">Выполнено</button>
      <button value="work">Ещё в работе</button>
-     ${op.extra ? '' : '<button type="button" data-fill="'+op.plan+'">Как по плану</button>'}
+     ${op.extra ? '' : '<button type="button" data-fill="'+op.plan+'">Как по плану</button>'}`}
      <button type="button" data-extra="${esc(op.id)}">+ Вне плана после этой</button>
-     <button type="button" data-del="${esc(op.id)}">${op.extra ? 'Удалить' : 'Очистить'}</button>
+     ${simple ? '' : `<button type="button" data-del="${esc(op.id)}">${op.extra ? 'Удалить' : 'Очистить'}</button>`}
     </div></form>`;
 }
 function row(op, inner){
@@ -534,7 +534,7 @@ onBoth('submit', e => {
     const m = {type:f.mtype.value, wob:metres(f.wob.value), rpm:metres(f.rpm.value), flow:metres(f.flow.value), press:metres(f.press.value), drilled:metres(f.drilled.value)};
     if (m.type || m.wob || m.rpm || m.flow || m.press || m.drilled) mode = m;
   }
-  state.facts[f.dataset.id] = {mode, npv, hours:h, done:e.submitter?.value !== 'work',
+  state.facts[f.dataset.id] = {mode, npv, hours:h, done:e.submitter?.value === 'keep' ? (state.facts[f.dataset.id]?.done ?? true) : e.submitter?.value !== 'work',
     depth:metres(f.depth?.value || ''), from:f.dataset.pinned ? f.from.value : '', note:f.note.value.trim()};
   openId = null; store(); render();
 });
@@ -661,13 +661,13 @@ function daysData(){
   return days;
 }
 const rowMode = r => { const m = r.mode || (r.drilled > 0 ? {} : null); return m ? modeText({...m, drilled:r.drilled}, r.hours) : ''; };
-const chip = (id, label) => `<button type="button" class="chip ${openId === id ? 'on' : ''}" data-open="${esc(id)}">${label}</button>`;
+const chip = (id, label) => `<button type="button" title="Изменить" class="chip ${openId === id ? 'on' : ''}" data-open="${esc(id)}">${label}</button>`;
 // форма операции под строкой; операция может идти несколько суток — правка меняет всю операцию
 function dayEdit(id){
   const op = allOps().find(o => o.id === id);
   if (!op || openId !== id) return '';
   const multi = splitDays(TL[id]).length > 1;
-  return (multi ? '<div class="small dhint">Операция идёт несколько суток: часы и время меняются у всей операции, не только за эти сутки.</div>' : '') + formHtml(op, !!groupOf(id), state.facts[id]);
+  return (multi ? '<div class="small dhint">Операция идёт несколько суток: часы и время меняются у всей операции, не только за эти сутки.</div>' : '') + formHtml(op, !!groupOf(id), state.facts[id], true);
 }
 function dayCard(d){
   const key = db.current + '@' + d.key, isOpen = openDays.has(key), hasNpv = d.npv > 0.005;
@@ -687,7 +687,7 @@ function dayCard(d){
       const ids = r.merged ? r.parts.map(p => p.id) : [r.id];
       return `<div class="dwrap"><div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
         <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
-        ${r.merged ? `<div class="chips"><span class="small">в том числе:</span>${r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('')}</div>` : `<div class="chips">${chip(r.id, '✎ Изменить')}</div>`}
+        ${r.merged ? `<div class="chips"><span class="small">в том числе:</span>${r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('')}</div>` : `<div class="chips">${chip(r.id, '✎')}</div>`}
         ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
         <span class="h">${n1(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
     }).join('') + '</div>';
