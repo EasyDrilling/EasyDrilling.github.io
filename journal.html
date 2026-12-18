@@ -306,11 +306,9 @@ function formHtml(op, inner, f, simple){ // simple — форма в сводк�
     <div class="npvs">${(f?.npv || []).map(npvRow).join('')}</div>
     <div class="actions"><button type="button" data-npv-add="1">+ Строка НПВ</button><span class="small">НПВ входит в часы факта</span></div>
     <div class="actions">
-     ${simple ? '<button class="main" value="keep">Применить</button>' : `<button class="main" value="done">Выполнено</button>
-     <button value="work">Ещё в работе</button>
-     ${op.extra ? '' : '<button type="button" data-fill="'+op.plan+'">Как по плану</button>'}`}
+     <button class="main" value="keep">Применить</button>
+     <label class="chk"><input type="checkbox" name="work" ${f && !f.done ? 'checked' : ''}> Ещё в работе</label>
      <button type="button" data-extra="${esc(op.id)}">+ Вне плана после этой</button>
-     ${simple ? '' : `<button type="button" data-del="${esc(op.id)}">${op.extra ? 'Удалить' : 'Очистить'}</button>`}
     </div></form>`;
 }
 function row(op, inner){
@@ -518,6 +516,13 @@ onBoth('submit', e => {
       .forEach(id => { if (state.facts[id]) state.facts[id].depth = 0; });
     expanded.delete(db.current + first); openId = null; store(); render(); return;
   }
+  if (!f.hours.value.trim() && state.facts[f.dataset.id]) {
+    if (!confirm('Часы не указаны. Убрать запись об этой операции?')) return;
+    const id = f.dataset.id; delete state.facts[id];
+    const x = state.extra.find(x => x.id === id);
+    if (x) { state.extra.forEach(y => { if (y.after === id) y.after = x.after; }); state.extra = state.extra.filter(y => y !== x); }
+    openId = null; store(); render(); return;
+  }
   const h = hours(f.hours.value);
   if (f.from && ![f.from, f.to].every(i => isTime(i.value))) { alert('Проверь время «с» и «по»: от 00:00 до 23:59'); return; }
   if (isNaN(h)) { alert('Впиши часы, например 1,5 или 1:30'); return; }
@@ -534,7 +539,7 @@ onBoth('submit', e => {
     const m = {type:f.mtype.value, wob:metres(f.wob.value), rpm:metres(f.rpm.value), flow:metres(f.flow.value), press:metres(f.press.value), drilled:metres(f.drilled.value)};
     if (m.type || m.wob || m.rpm || m.flow || m.press || m.drilled) mode = m;
   }
-  state.facts[f.dataset.id] = {mode, npv, hours:h, done:e.submitter?.value === 'keep' ? (state.facts[f.dataset.id]?.done ?? true) : e.submitter?.value !== 'work',
+  state.facts[f.dataset.id] = {mode, npv, hours:h, done:!f.elements.work?.checked,
     depth:metres(f.depth?.value || ''), from:f.dataset.pinned ? f.from.value : '', note:f.note.value.trim()};
   openId = null; store(); render();
 });

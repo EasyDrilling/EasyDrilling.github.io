@@ -213,3 +213,6 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .chip.on{background:#2563eb;border-color:#2563eb;color:#fff}
 .dwrap>.form{margin:0 0 8px;background:#fff;border:1px solid #e0e4ea;border-radius:10px}
 .dhint{margin:0 0 6px;padding:6px 8px;border-left:3px solid #c0262d;background:#fff6f6}
+
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.chk input{width:auto}
