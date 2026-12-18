@@ -89,7 +89,8 @@ function groupOf(id){ return planOf().flatMap(s => s.items).find(i => i.group &&
 function drillInfo(id){
   const t = groupOf(id)?.group || '', num = x => +x.replace(',', '.');
   const r = t.match(/(\d+(?:[.,]\d+)?)\s*[-–—]\s*(\d+(?:[.,]\d+)?)/), v = t.match(/мех\.?\s*скор\w*\.?\s*план\w*\s*(\d+(?:[.,]\d+)?)\s*м\s*\/\s*ч/i);
-  return {from:r ? num(r[1]) : null, to:r ? num(r[2]) : null, v:v ? num(v[1]) : null};
+  const vr = t.match(/рейсов\w*\s*(\d+(?:[.,]\d+)?)\s*м\s*\/\s*ч/i);
+  return {from:r ? num(r[1]) : null, to:r ? num(r[2]) : null, v:v ? num(v[1]) : null, vr:vr ? num(vr[1]) : null};
 }
 // операцию режем по границам суток
 function splitDays(tl){
@@ -114,7 +115,7 @@ function mechCalc(id, f, parts){
     let drilled = null, depthEnd = null;
     if (e > 0) { depthEnd = e; if (prev != null) drilled = Math.max(0, e - prev); prev = e; }
     else if (!has && f.mode?.drilled) drilled = f.mode.drilled * pt.share; // старые записи: проходка одной цифрой на всю операцию
-    return {date, hours, e, depthEnd, drilled, v:info.v, planH:drilled != null && info.v ? drilled / info.v : null, bad:e > 0 && before != null && e < before};
+    return {date, hours, e, depthEnd, drilled, v:info.v, vr:info.vr, planH:drilled != null && info.v ? drilled / info.v : null, bad:e > 0 && before != null && e < before};
   });
 }
 function drilledOf(id){
@@ -123,13 +124,14 @@ function drilledOf(id){
   if (!f.days || !Object.keys(f.days).length) return f.mode?.drilled || 0;
   return mechCalc(id, f, splitDays(TL[id])).reduce((a, m) => a + (m.drilled || 0), 0);
 }
-function mechFill(id, m){
+function mechFill(id, m, sumH){ // sumH — все часы бурения за сутки (бурение, наращивание, замер, промывка, проработка)
   const c = [];
   if (m.drilled != null) c.push(`проходка <b>${n2(m.drilled)} м</b>`);
   if (m.planH != null) {
     const dv = m.hours - m.planH;
     c.push(`план ${n2(m.planH)} ч (${n2(m.v)} м/ч)`, `факт ${n1(m.hours)} ч`, `<b class="${dv > 0.005 ? 'bad' : 'good'}">${dv < 0 ? '−' : '+'}${n2(Math.abs(dv))} ч</b>`);
   } else if (m.drilled != null && !m.v) c.push('в названии интервала нет плановой скорости (например «Мех. скор план 15м/ч»)');
+  if (sumH && m.drilled != null && sumH > 0) c.push(`рейсовая ${n1(m.drilled / sumH)} м/ч` + (m.vr ? ` (план ${n2(m.vr)})` : ''));
   if (m.e > 0 && m.drilled == null) c.push('не знаю забой на начало: впиши его в прошлые сутки или в название интервала');
   if (m.bad) c.push('<b class="bad">забой меньше предыдущего</b>');
   return `<div class="mrow"><label>Забой на конец суток, м<input class="dday" inputmode="decimal" autocomplete="off" data-op="${esc(id)}" data-date="${m.date}" value="${m.e > 0 ? n2(m.e) : ''}"></label><div class="mcalc small">${c.join(' · ')}</div></div>`;
@@ -586,9 +588,31 @@ $('#remove').onclick = () => {
 const dayLen = () => (state.meta.dayStart ? toMin(state.meta.dayStart) : 0) * 60000; // сдвиг начала суток от полуночи
 const dayKey = t => { const d = new Date(t - dayLen()); d.setHours(0, 0, 0, 0); return d.getTime() + dayLen(); };
 const nextDay = k => { const d = new Date(k); d.setDate(d.getDate() + 1); return d.getTime(); };
-const wd = t => new Date(t).toLocaleDateString('ru-RU', {weekday:'short'});
 const dayRange = d => clock(d.key) + '–' + (dayLen() ? clock(d.end) : '24:00');
 const rowEnd = (r, d) => r.to === d.end && !dayLen() ? '24:00' : clock(r.to);
+const shortOp = n => /^проработ/i.test(n) ? 'проработка' : /^наращ/i.test(n) ? 'наращивание' : /^(снятие\s+)?замер/i.test(n) ? 'замер' : /^промыв/i.test(n) ? 'промывка' : /^(механическое\s+)?бурен/i.test(n) ? 'бурение' : n;
+// бурение, наращивание, замер, промывка и проработка одного интервала за сутки — одна строка «Механическое бурение» с суммой часов
+function mergeDrilling(rows, innerOf){
+  const out = [], by = new Map();
+  rows.forEach(r => {
+    const g = innerOf.get(r.id);
+    if (!g) { out.push(r); return; }
+    let m = by.get(g);
+    if (!m) { by.set(g, m = {merged:true, parts:[]}); out.push(m); }
+    m.parts.push(r);
+  });
+  out.forEach(m => {
+    if (!m.merged) return;
+    const p = m.parts, mr = p.find(r => r.mech), sum = k => p.reduce((a, r) => a + r[k], 0);
+    const breakdown = new Map();
+    p.forEach(r => breakdown.set(shortOp(r.name), (breakdown.get(shortOp(r.name)) || 0) + r.hours));
+    Object.assign(m, {id:mr?.id, name:'Механическое бурение', extra:false, from:p[0].from, to:p.at(-1).to, cutStart:p[0].cutStart, cutEnd:p.at(-1).cutEnd,
+      hours:sum('hours'), npv:sum('npv'), types:[...new Set(p.map(r => r.types).filter(Boolean))].join(', '), mech:mr?.mech,
+      known:p.some(r => r.known), drilled:sum('drilled'), mode:mr?.mode || p.find(r => r.mode)?.mode,
+      note:p.filter(r => r.note).map(r => shortOp(r.name) + ': ' + r.note).join('\n'), breakdown:[...breakdown]});
+  });
+  return out;
+}
 function daysData(){
   if (!state.meta.start) return [];
   const groups = planOf().flatMap(s => s.items).filter(i => i.group);
@@ -615,6 +639,9 @@ function daysData(){
         drilled:m ? (m.drilled || 0) : (f.mode?.drilled || 0) * pt.share, mode:f.mode, note:f.note});
     });
   });
+  const innerOf = new Map();
+  groups.forEach(g => g.items.flatMap(i => under(i.id)).forEach(id => innerOf.set(id, g.items[0].id)));
+  map.forEach(d => { d.rows = mergeDrilling(d.rows, innerOf); });
   const days = [...map.values()].sort((x, y) => x.key - y.key);
   let prev = 0;
   days.forEach(d => {
@@ -633,7 +660,7 @@ function dayCard(d){
   const key = db.current + '@' + d.key, isOpen = openDays.has(key), hasNpv = d.npv > 0.005;
   let html = `<section class="stage day ${hasNpv ? 'over' : 'work'} ${isOpen ? 'open' : ''}">
     <button type="button" class="head shead" data-day="${d.key}" aria-expanded="${isOpen}">
-     <span class="name"><span class="time">${esc(wd(d.key))} · ${dayRange(d)}</span><span class="stitle">${day(d.key)}</span></span>
+     <span class="name"><span class="time">${dayRange(d)}</span><span class="stitle">${day(d.key)}</span></span>
      <span class="num"><i>часов</i>${n1(d.hours)}</span>
      <span class="num ${hasNpv ? 'bad' : ''}"><i>НПВ</i>${hasNpv ? n1(d.npv) : '—'}</span>
      <span class="num"><i>проходка</i>${d.pass > 0.005 ? n2(d.pass) : '—'}</span>
@@ -646,7 +673,8 @@ function dayCard(d){
       if (r.cutEnd) sub.push('продолжается в следующие сутки');
       return `<div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
         <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
-        ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
+        ${r.breakdown ? `<div class="small">в том числе: ${r.breakdown.map(([n, h]) => esc(n) + ' ' + n1(h) + ' ч').join(' · ')}</div>` : ''}
+        ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
         <span class="h">${n1(r.hours)} ч</span></div>`;
     }).join('') + '</div>';
     html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;
@@ -662,6 +690,7 @@ function dayText(d){
   d.rows.forEach(r => {
     let t = `${clock(r.from)}–${rowEnd(r, d)} ${r.name} (${n1(r.hours)} ч)`;
     const md = rowMode(r);
+    if (r.breakdown) t += `\n   в том числе: ${r.breakdown.map(([n, h]) => n + ' ' + n1(h) + ' ч').join(', ')}`;
     if (md) t += `\n   Режим бурения: ${md}`;
     if (r.mech?.e > 0) t += `\n   Забой на конец суток: ${n2(r.mech.e)} м` + (r.mech.planH != null ? `; план на бурение ${n2(r.mech.planH)} ч (${n2(r.mech.v)} м/ч), факт ${n1(r.hours)} ч` : '');
     if (r.npv > 0.005) t += `\n   НПВ ${n1(r.npv)} ч${r.types ? ' · ' + r.types : ''}`;
