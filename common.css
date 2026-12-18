@@ -195,3 +195,12 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .drow .note2{white-space:pre-wrap}
 .dayfoot{margin:0 12px 12px}
 @media(max-width:700px){.drow .t{width:84px;font-size:12px}.drow .h{width:44px;font-size:13px}.dayrows{margin:4px 8px 8px}}
+/* механическое бурение по суткам: подоперации и строка «забой на конец суток» */
+.subdays{margin:0 12px 8px;padding-left:12px;border-left:3px solid #2563eb}
+.mday{padding:6px 0;border-top:1px dashed #c8ced8}
+.mday:first-child{border-top:0}
+.mrow{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:flex-end;margin-top:6px;padding:8px;border-radius:8px;background:#f3f7ff}
+.mrow label{margin:0;max-width:none}
+.mrow input{width:130px;padding:6px 8px;font-size:15px}
+.mcalc{flex:1 1 220px;align-self:center}
+.mcalc b.bad{color:#c0262d}.mcalc b.good{color:#15803d}
