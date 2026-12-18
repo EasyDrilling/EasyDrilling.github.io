@@ -26,8 +26,10 @@
  <div class="wells" id="wells"></div>
  <div class="card grid" id="head"></div>
  <div class="card grid" id="summary"></div>
+ <div class="viewbar"><button type="button" id="vStages">Этапы</button><button type="button" id="vDays">По дням</button></div>
  <div class="actions stagebar"><button type="button" id="openAll">Развернуть все этапы</button><button type="button" id="closeAll">Свернуть все</button></div>
  <div id="journal"></div>
+ <div id="days" hidden></div>
 </main>
 <script src="common.js"></script>
 <script>
@@ -35,6 +37,8 @@ const db = loadDb();
 let state = db.wells[db.current];
 const planOf = () => state.plan || BUILTIN[db.current];
 let openId = null;
+let view = 'stages'; // «Этапы» или «По дням»
+const openDays = new Set(), seenDays = new Set();
 const expanded = new Set(); // развёрнутые интервалы бурения
 const openStages = new Set(); // развёрнутые этапы: «ключ скважины#номер этапа»
 const seen = new Set(); // скважины, у которых уже раскрыли текущий этап
@@ -50,6 +54,32 @@ function hours(text){
   const m = t.match(/^(\d+):([0-5]\d)$/);
   if (m) return +m[1] + m[2] / 60;
   return /^\d+(\.\d+)?$/.test(t) ? +t : NaN;
+}
+// режим бурения: способ, нагрузка, обороты, расход, давление и проходка за операцию
+const MODES = ['Ротор', 'ВЗД', 'Ротор + ВЗД', 'Турбобур'];
+const isMech = op => !op.extra && /^(механическое\s+)?бурение/i.test(op.name);
+const n2 = v => String(+(+v).toFixed(2)).replace('.', ',');
+const n1 = v => (+v).toFixed(1).replace('.', ',');
+function modeText(m, hrs){
+  if (!m) return '';
+  const p = [];
+  if (m.type) p.push(m.type);
+  if (m.wob) p.push('G ' + n2(m.wob) + ' т');
+  if (m.rpm) p.push(n2(m.rpm) + ' об/мин');
+  if (m.flow) p.push(n2(m.flow) + ' л/с');
+  if (m.press) p.push(n2(m.press) + ' МПа');
+  if (m.drilled) p.push('проходка ' + n2(m.drilled) + ' м' + (hrs > 0 ? ' (' + n1(m.drilled / hrs) + ' м/ч)' : ''));
+  return p.join(' · ');
+}
+// режим предыдущего бурения подсказывает значения для следующего (проходка не переносится)
+function lastMode(id){
+  let m = null;
+  for (const op of allOps()) {
+    if (op.id === id) break;
+    const x = state.facts[op.id]?.mode;
+    if (x && (x.type || x.wob || x.rpm || x.flow || x.press)) m = x;
+  }
+  return m ? {type:m.type, wob:m.wob, rpm:m.rpm, flow:m.flow, press:m.press} : {};
 }
 function store(){
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -185,6 +215,16 @@ function planLine(range, dated){
   const at = t => (dated ? day(t) + ' ' : '') + clock(t);
   return `<em>план: ${at(range[0])} – ${at(range[1])}</em>`;
 }
+function modeBox(m, guessed){
+  const v = x => m[x] ? n2(m[x]) : '';
+  return `<div class="modebox"><div class="small"><b>Режим бурения</b>${guessed && (m.type || m.wob || m.rpm) ? ' · подставлен из прошлой записи, проверь' : ''}</div><div class="grid">
+    <label>Способ<select name="mtype"><option value="">не указан</option>${MODES.map(t => `<option ${t === m.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>Нагрузка на долото, т<input name="wob" inputmode="decimal" value="${v('wob')}"></label>
+    <label>Обороты, об/мин<input name="rpm" inputmode="decimal" value="${v('rpm')}"></label>
+    <label>Расход, л/с<input name="flow" inputmode="decimal" value="${v('flow')}"></label>
+    <label>Давление, МПа<input name="press" inputmode="decimal" value="${v('press')}"></label>
+    <label>Проходка, м<input name="drilled" inputmode="decimal" value="${v('drilled')}"></label></div></div>`;
+}
 function row(op, inner){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
@@ -194,6 +234,7 @@ function row(op, inner){
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
     ${inner ? '' : `<span class="num"><i>забой</i>${esc(f?.depth || '—')}</span>`}</button>`;
   if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
+  if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
   (f?.npv || []).forEach(n => html += `<div class="npvline"><b>НПВ · ${esc(n.type)} · ${fmt(n.hours)} ч</b>${n.who ? ' · ' + esc(n.who) : ''}${n.reason ? `<div>${esc(n.reason)}</div>` : ''}</div>`);
   const auto = clock(TL[op.id]?.start);
   if (openId === op.id) html += `<form class="form" data-id="${esc(op.id)}" ${f?.from ? 'data-pinned="1"' : ''}>
@@ -205,6 +246,7 @@ function row(op, inner){
      <label class="wide">Примечание<textarea name="note" rows="3">${esc(f?.note)}</textarea></label>
     </div>
     <div class="hint" ${inner || auto ? 'hidden' : ''}>Чтобы «по» посчиталось само, впиши время «с».</div>
+    ${isMech(op) ? modeBox(f?.mode || lastMode(op.id), !f?.mode) : ''}
     <div class="npvs">${(f?.npv || []).map(npvRow).join('')}</div>
     <div class="actions"><button type="button" data-npv-add="1">+ Строка НПВ</button><span class="small">НПВ входит в часы факта</span></div>
     <div class="actions">
@@ -231,6 +273,11 @@ function groupCard(g, withExtra){
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${facts.length && !done ? 'в работе' : 'факт'}</i>${facts.length ? fmt(fact) : '—'}</span>
     <span class="num"><i>забой</i>${esc(depth || '—')}</span></button>`;
   if (saved?.note) html += `<div class="note">${esc(saved.note)}</div>`;
+  const mech = g.items.flatMap(i => under(i.id)).map(id => state.facts[id]).filter(x => x?.mode?.drilled);
+  if (mech.length) {
+    const m = mech.reduce((a, x) => a + x.mode.drilled, 0), h = mech.reduce((a, x) => a + x.hours, 0);
+    html += `<div class="note modeline">Проходка ${n2(m)} м · мех. скорость ${n1(m / h)} м/ч · ${esc([...new Set(mech.map(x => x.mode.type).filter(Boolean))].join(', ') || 'способ не указан')}</div>`;
+  }
   if (expanded.has(key)) {
     html += `<div class="sub">${g.items.map(i => withExtra(i, true)).join('')}</div>`;
     html += `<form class="form" data-gform="${esc(first)}">
@@ -302,6 +349,11 @@ function render(){
     `<div class="startrow small"><span>Начало работ:</span><input type="datetime-local" id="start" value="${esc(m.start)}"></div></div>`;
   $('#journal').innerHTML = planOf().map((s, n) => stageCard(s, n, withExtra)).join('');
   summary();
+  const byDays = view === 'days';
+  $('#journal').hidden = byDays; $('#days').hidden = !byDays;
+  $('#vStages').classList.toggle('on', !byDays); $('#vDays').classList.toggle('on', byDays);
+  $('#openAll').textContent = byDays ? 'Развернуть все дни' : 'Развернуть все этапы';
+  if (byDays) renderDays();
 }
 $('#wells').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -320,8 +372,18 @@ $('#head').addEventListener('change', e => {
   if (e.target.id !== 'start') return;
   state.meta.start = e.target.value; store(); render();
 });
-$('#openAll').onclick = () => { planOf().forEach((s, n) => openStages.add(db.current + '#' + n)); render(); };
-$('#closeAll').onclick = () => { planOf().forEach((s, n) => openStages.delete(db.current + '#' + n)); openId = null; render(); };
+$('#openAll').onclick = () => {
+  if (view === 'days') daysData().forEach(d => openDays.add(db.current + '@' + d.key));
+  else planOf().forEach((s, n) => openStages.add(db.current + '#' + n));
+  render();
+};
+$('#closeAll').onclick = () => {
+  if (view === 'days') daysData().forEach(d => openDays.delete(db.current + '@' + d.key));
+  else planOf().forEach((s, n) => openStages.delete(db.current + '#' + n));
+  openId = null; render();
+};
+$('#vStages').onclick = () => { view = 'stages'; render(); };
+$('#vDays').onclick = () => { view = 'days'; openId = null; render(); };
 
 $('#journal').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -397,7 +459,12 @@ $('#journal').addEventListener('submit', e => {
     npv.push(n);
   }
   if (npv.reduce((a, n) => a + n.hours, 0) > h + 0.005) { alert('НПВ больше, чем часы факта'); return; }
-  state.facts[f.dataset.id] = {npv, hours:h, done:e.submitter?.value !== 'work',
+  let mode;
+  if (f.mtype) {
+    const m = {type:f.mtype.value, wob:metres(f.wob.value), rpm:metres(f.rpm.value), flow:metres(f.flow.value), press:metres(f.press.value), drilled:metres(f.drilled.value)};
+    if (m.type || m.wob || m.rpm || m.flow || m.press || m.drilled) mode = m;
+  }
+  state.facts[f.dataset.id] = {mode, npv, hours:h, done:e.submitter?.value !== 'work',
     depth:metres(f.depth?.value || ''), from:f.dataset.pinned ? f.from.value : '', note:f.note.value.trim()};
   openId = null; store(); render();
 });
@@ -413,7 +480,7 @@ $('#load').onclick = () => $('#file').click();
 function clean(file){
   const str = v => String(v ?? ''), num = v => Number(v) || 0;
   const id = v => { if (!/^[a-z]\d+$/.test(v)) throw 0; return v; };
-  const meta = {field:str(file.meta.field), well:str(file.meta.well), client:str(file.meta.client), start:str(file.meta.start)};
+  const meta = {field:str(file.meta.field), well:str(file.meta.well), client:str(file.meta.client), start:str(file.meta.start), dayStart:norm(str(file.meta.dayStart)) || ''};
   const op = o => ({id:id(o.id), name:str(o.name), depth:num(o.depth), plan:num(o.plan)});
   const sum = list => list.reduce((a, i) => a + i.plan, 0);
   const plan = file.plan ? file.plan.map(sec => {
@@ -427,6 +494,7 @@ function clean(file){
   const facts = {};
   for (const [k, f] of Object.entries(file.facts)) facts[id(k)] = {
     hours:num(f.hours), done:!!f.done, depth:num(f.depth), from:norm(str(f.from)) || '', to:str(f.to), date:str(f.date), note:str(f.note),
+    mode:f.mode ? {type:MODES.includes(f.mode.type) ? f.mode.type : '', wob:num(f.mode.wob), rpm:num(f.mode.rpm), flow:num(f.mode.flow), press:num(f.mode.press), drilled:num(f.mode.drilled)} : undefined,
     npv:(f.npv || []).map(n => ({type:NPV.includes(n.type) ? n.type : NPV[0], hours:num(n.hours), who:str(n.who), reason:str(n.reason)}))};
   const extra = file.extra.map(x => ({id:id(x.id), after:id(x.after), name:str(x.name)}));
   const groups = {};
@@ -450,6 +518,126 @@ $('#remove').onclick = () => {
   delete db.wells[db.current];
   db.current = wellKey(HOME); state = db.wells[db.current]; openId = null; store(); render();
 };
+// ===== Сводка по дням: цепочка операций режется по границам суток =====
+const dayLen = () => (state.meta.dayStart ? toMin(state.meta.dayStart) : 0) * 60000; // сдвиг начала суток от полуночи
+const dayKey = t => { const d = new Date(t - dayLen()); d.setHours(0, 0, 0, 0); return d.getTime() + dayLen(); };
+const nextDay = k => { const d = new Date(k); d.setDate(d.getDate() + 1); return d.getTime(); };
+const wd = t => new Date(t).toLocaleDateString('ru-RU', {weekday:'short'});
+const dayRange = d => clock(d.key) + '–' + (dayLen() ? clock(d.end) : '24:00');
+const rowEnd = (r, d) => r.to === d.end && !dayLen() ? '24:00' : clock(r.to);
+function daysData(){
+  if (!state.meta.start) return [];
+  const groups = planOf().flatMap(s => s.items).filter(i => i.group);
+  const inner = new Set(groups.flatMap(g => g.items.flatMap(i => under(i.id))));
+  const depthEv = [], map = new Map();
+  groups.forEach(g => { // забой интервала бурения считаем достигнутым к концу последней записанной операции
+    const dep = state.groups?.[g.items[0].id]?.depth, ids = g.items.flatMap(i => under(i.id)).filter(id => state.facts[id]);
+    if (dep && ids.length) depthEv.push({t:TL[ids.at(-1)].end, depth:dep});
+  });
+  allOps().forEach(op => {
+    const f = state.facts[op.id], tl = TL[op.id];
+    if (!f || !tl || tl.start == null) return;
+    if (f.depth && !inner.has(op.id)) depthEv.push({t:tl.end, depth:f.depth});
+    if (!(f.hours > 0)) return;
+    const npvH = (f.npv || []).reduce((a, n) => a + n.hours, 0), total = tl.end - tl.start;
+    const types = [...new Set((f.npv || []).map(n => n.type))].join(', ');
+    let a = tl.start;
+    while (a < tl.end - 30000) { // хвост короче 30 с — это округление, его не считаем
+      const k = dayKey(a), edge = nextDay(k), b = Math.min(tl.end, edge), share = (b - a) / total;
+      let d = map.get(k); if (!d) map.set(k, d = {key:k, rows:[]});
+      d.rows.push({name:op.name, extra:!!op.extra, from:a, to:b, cutStart:a > tl.start + 30000, cutEnd:b < tl.end - 30000, hours:(b - a) / 3600000,
+        npv:npvH * share, types, drilled:(f.mode?.drilled || 0) * share, mode:f.mode, note:f.note});
+      a = b;
+    }
+  });
+  const days = [...map.values()].sort((x, y) => x.key - y.key);
+  let prev = 0;
+  days.forEach(d => {
+    d.end = nextDay(d.key);
+    d.hours = d.rows.reduce((a, r) => a + r.hours, 0);
+    d.npv = d.rows.reduce((a, r) => a + r.npv, 0);
+    d.drilled = d.rows.reduce((a, r) => a + r.drilled, 0);
+    d.depth = Math.max(prev, ...depthEv.filter(e => e.t <= d.end).map(e => e.depth)); // забой на конец суток
+    d.pass = d.rows.some(r => r.mode?.drilled) ? d.drilled : Math.max(0, d.depth - prev); // проходка: из режима бурения, а если его нет — по разнице забоя
+    prev = d.depth;
+  });
+  return days;
+}
+const rowMode = r => modeText(r.mode && {...r.mode, drilled:r.drilled}, r.hours);
+function dayCard(d){
+  const key = db.current + '@' + d.key, isOpen = openDays.has(key), hasNpv = d.npv > 0.005;
+  let html = `<section class="stage day ${hasNpv ? 'over' : 'work'} ${isOpen ? 'open' : ''}">
+    <button type="button" class="head shead" data-day="${d.key}" aria-expanded="${isOpen}">
+     <span class="name"><span class="time">${esc(wd(d.key))} · ${dayRange(d)}</span><span class="stitle">${day(d.key)}</span></span>
+     <span class="num"><i>часов</i>${n1(d.hours)}</span>
+     <span class="num ${hasNpv ? 'bad' : ''}"><i>НПВ</i>${hasNpv ? n1(d.npv) : '—'}</span>
+     <span class="num"><i>проходка</i>${d.pass > 0.005 ? n2(d.pass) : '—'}</span>
+     <span class="num"><i>забой</i>${d.depth || '—'}</span></button>`;
+  if (isOpen) {
+    html += '<div class="dayrows">' + d.rows.map(r => {
+      const md = rowMode(r), sub = [];
+      if (md) sub.push('Режим бурения: ' + esc(md));
+      if (r.cutStart) sub.push('продолжение с прошлых суток');
+      if (r.cutEnd) sub.push('продолжается в следующие сутки');
+      return `<div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
+        <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
+        ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
+        <span class="h">${n1(r.hours)} ч</span></div>`;
+    }).join('') + '</div>';
+    html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;
+  }
+  return html + '</section>';
+}
+function dayText(d){
+  const m = state.meta, L = [];
+  L.push(`Скважина №${m.well} · ${m.field}` + (m.client ? ` · ${m.client}` : ''));
+  L.push(`Сутки ${day(d.key)} (${dayRange(d)})`);
+  L.push(`Забой на конец суток: ${d.depth || '—'} м` + (d.pass > 0.005 ? `, проходка за сутки: ${n2(d.pass)} м` : ''));
+  L.push(`Отработано: ${n1(d.hours)} ч` + (d.npv > 0.005 ? `, из них НПВ: ${n1(d.npv)} ч` : ''), '');
+  d.rows.forEach(r => {
+    let t = `${clock(r.from)}–${rowEnd(r, d)} ${r.name} (${n1(r.hours)} ч)`;
+    const md = rowMode(r);
+    if (md) t += `\n   Режим бурения: ${md}`;
+    if (r.npv > 0.005) t += `\n   НПВ ${n1(r.npv)} ч${r.types ? ' · ' + r.types : ''}`;
+    if (r.note) t += `\n   ${r.note}`;
+    L.push(t);
+  });
+  return L.join('\n');
+}
+async function copyText(t){
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch(e) {
+    const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch(_) {}
+    a.remove(); return ok;
+  }
+}
+function renderDays(){
+  const list = daysData();
+  const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени, новые сверху</span></div>`;
+  if (!state.meta.start) { $('#days').innerHTML = set + '<div class="card">Чтобы разбить журнал на дни, впиши «Начало работ» наверху.</div>'; return; }
+  if (!list.length) { $('#days').innerHTML = set + '<div class="card">Пока нет записей: после первой выполненной операции появятся сутки.</div>'; return; }
+  if (!seenDays.has(db.current)) { seenDays.add(db.current); openDays.add(db.current + '@' + list.at(-1).key); } // последние сутки раскрыты
+  $('#days').innerHTML = set + list.slice().reverse().map(dayCard).join('');
+}
+$('#days').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.day) {
+    const key = db.current + '@' + b.dataset.day;
+    openDays.has(key) ? openDays.delete(key) : openDays.add(key);
+    render();
+  } else if (b.dataset.copy) {
+    const d = daysData().find(x => String(x.key) === b.dataset.copy);
+    if (d) copyText(dayText(d)).then(ok => { b.textContent = ok ? 'Скопировано' : 'Не получилось скопировать'; setTimeout(render, 1500); });
+  }
+});
+$('#days').addEventListener('change', e => {
+  if (e.target.id !== 'dayStart') return;
+  const v = e.target.value.trim(), t = v === '' ? '' : norm(v);
+  if (t === null) { alert('Время пишется от 00:00 до 23:59'); e.target.value = state.meta.dayStart || ''; return; }
+  state.meta.dayStart = t === '00:00' ? '' : t; store(); render();
+});
+
 // админ-панель или другая вкладка изменили данные: перечитываем, чтобы не затереть их
 addEventListener('storage', e => { if (e.key === KEY) location.reload(); });
 render();
