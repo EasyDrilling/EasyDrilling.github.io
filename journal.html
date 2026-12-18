@@ -315,13 +315,12 @@ function row(op, inner){
   const f = state.facts[op.id];
   const cls = !f ? '' : f.hours > op.plan + 0.005 ? 'over' : f.done ? 'done' : 'work';
   let html = `<div class="op ${cls}"><button type="button" class="head" data-open="${esc(op.id)}">
-    <span class="name"><span class="time">${inner ? '' : f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
+    <span class="name"><span class="time">${f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
     ${inner ? '' : `<span class="num"><i>забой</i>${esc(f?.depth || '—')}</span>`}</button>`;
   if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
   if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
-  if (f && isMech(op)) html += mechDays(op, f);
   (f?.npv || []).forEach(n => html += `<div class="npvline"><b>НПВ · ${esc(n.type)} · ${fmt(n.hours)} ч</b>${n.who ? ' · ' + esc(n.who) : ''}${n.reason ? `<div>${esc(n.reason)}</div>` : ''}</div>`);
   if (openId === op.id) html += formHtml(op, inner, f);
   return html + '</div>';
@@ -692,8 +691,8 @@ function dayCard(d){
       const ids = r.merged ? r.parts.map(p => p.id) : [r.id];
       return `<div class="dwrap"><div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
         <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
-        ${r.merged ? `<div class="chips"><span class="small">в том числе:</span>${r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('')}</div>` : `<div class="chips">${chip(r.id, '✎')}</div>`}
         ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
+        <span class="ed">${r.merged ? r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('') : chip(r.id, '✎')}</span>
         <span class="h">${n1(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
     }).join('') + '</div>';
     html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;

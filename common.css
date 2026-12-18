@@ -216,3 +216,5 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 
 .chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
 .chk input{width:auto}
+
+.drow .ed{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
