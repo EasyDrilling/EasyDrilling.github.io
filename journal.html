@@ -539,7 +539,17 @@ onBoth('submit', e => {
     if (m.type || m.wob || m.rpm || m.flow || m.press || m.drilled) mode = m;
   }
   const old = state.facts[f.dataset.id];
-  state.facts[f.dataset.id] = {days:old?.days, dayH:old?.dayH, mode, npv, hours:h, done:!f.elements.work?.checked,
+  let keepDayH = old?.dayH;
+  if (old && Math.abs(h - old.hours) > 0.005) { // время бурения по суткам считается по проходке — предупреждаем
+    const g = groupOf(f.dataset.id);
+    if (g && (groupSplit(g) || old.dayH)) {
+      const ask = 'Эта операция входит в механическое бурение, которое идёт несколько суток. Новое время (' + n2(h) + ' ч) распределится по дням пропорционально проходке' +
+        (old.dayH ? ', а часы, введённые вручную в сутках, сбросятся' : '') + '. Сохранить?';
+      if (!confirm(ask)) return;
+      keepDayH = undefined;
+    }
+  }
+  state.facts[f.dataset.id] = {days:old?.days, dayH:keepDayH, mode, npv, hours:h, done:!f.elements.work?.checked,
     depth:metres(f.depth?.value || ''), from:f.dataset.pinned ? f.from.value : '', note:f.note.value.trim()};
   openId = null; store(); render();
 });
@@ -835,7 +845,38 @@ document.addEventListener('change', e => {
   }
   if (f.dayH && !Object.keys(f.dayH).length) delete f.dayH;
   store(); render();
+  if (v !== null) setTimeout(() => check24(i.dataset.op, i.dataset.date), 0);
 });
+// сумма часов суток не равна длине суток: предлагаем сместить недостающее или лишнее на будущие сутки (двигаем «бурение» интервала)
+function check24(opId, date){
+  const list = daysData(), di = list.findIndex(d => dateId(d.key) === date);
+  if (di < 0) return;
+  const d = list[di], len = (nextDay(d.key) - d.key) / 3600000, diff = len - d.hours;
+  if (Math.abs(diff) < 0.05 || (diff > 0 && di === list.length - 1)) return; // последние сутки ещё идут
+  const row = d.rows.find(r => r.merged && r.parts.some(p => p.id === opId));
+  const txt = diff > 0 ? `Не хватает ${n1(diff)} ч. Сместить их с будущих суток?` : `Лишние ${n1(-diff)} ч. Сместить их на будущие сутки?`;
+  if (!confirm(`В сутках ${day(d.key)} получилось ${n1(d.hours)} ч вместо ${n1(len)} ч. ${txt}`)) return;
+  const laterOf = c => list.slice(di + 1).map(x => x.rows.find(r => r.merged && r.gid === row.gid)?.parts.find(p => p.id === c.id)).filter(p => p && p.prop);
+  const cands = row.parts.filter(p => p.id !== opId && state.facts[p.id]?.hours > 0 && laterOf(p).length)
+    .sort((x, y) => diff > 0 ? laterOf(y).reduce((a, p) => a + p.hours, 0) - laterOf(x).reduce((a, p) => a + p.hours, 0) : y.hours - x.hours);
+  if (!cands.length) { alert('Смещать не с чего: в этом интервале нет будущих суток. Оставляю как введено.'); return; }
+  let moved = 0, need = Math.abs(diff);
+  for (const cand of cands) {
+    if (moved >= need - 0.005) break;
+    const f = state.facts[cand.id], later = laterOf(cand); f.dayH ??= {};
+    if (diff > 0) { // недостающее берём из будущих суток и добавляем в эти
+      let got = 0;
+      for (const p of later) { const t = Math.min(need - moved - got, p.hours); if (t > 0) { f.dayH[p.date] = p.hours - t; got += t; } }
+      if (got > 0) { f.dayH[cand.date] = cand.hours + got; moved += got; }
+    } else { // лишнее переносим в следующие сутки
+      const t = Math.min(need - moved, cand.hours);
+      if (t > 0) { f.dayH[cand.date] = cand.hours - t; f.dayH[later[0].date] = later[0].hours + t; moved += t; }
+    }
+  }
+  const cand = cands[0];
+  store(); render();
+  if (moved < Math.abs(diff) - 0.05) alert(`Сместить удалось только ${n1(moved)} ч из ${n1(Math.abs(diff))} ч: больше нет подходящих часов ${diff > 0 ? 'в будущих сутках' : 'в этих сутках'}.`);
+}
 // новые сутки: следующие по плану операции с плановым временем до конца суток
 function addDay(){
   if (!state.meta.start) { alert('Впиши «Начало работ» наверху.'); return; }
