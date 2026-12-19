@@ -537,7 +537,7 @@ onBoth('submit', async e => {
       if (cur && (cur.npv || []).reduce((a, n) => a + n.hours, 0) > h + 0.005) { await ask('У операции «' + NAMES[id] + '» НПВ больше часов факта.', 'Понятно', ''); return; }
       changes.push([id, h]);
     }
-    if (changes.length && grp && groupSplit(grp) &&
+    if (changes.length && grp && groupSplit(grp)?.days.length > 1 &&
         !(await ask('Это механическое бурение идёт несколько суток. Новое время операций (' + changes.map(([id, h]) => (NAMES[id] || '').toLowerCase() + ' ' + n2(h) + ' ч').join(', ') + ') распределится по дням пропорционально проходке, а часы, введённые вручную в сутках, сбросятся. Сохранить?'))) return;
     changes.forEach(([id, h]) => {
       const cur = state.facts[id];
@@ -578,7 +578,7 @@ onBoth('submit', async e => {
   let keepDayH = old?.dayH;
   if (old && Math.abs(h - old.hours) > 0.005) { // время бурения по суткам считается по проходке — предупреждаем
     const g = groupOf(f.dataset.id);
-    if (g && (groupSplit(g) || old.dayH)) {
+    if (g && (groupSplit(g)?.days.length > 1 || old.dayH)) {
       const txt = 'Эта операция входит в механическое бурение, которое идёт несколько суток. Новое время (' + n2(h) + ' ч) распределится по дням пропорционально проходке' +
         (old.dayH ? ', а часы, введённые вручную в сутках, сбросятся' : '') + '. Сохранить?';
       if (!(await ask(txt))) return;
@@ -671,37 +671,36 @@ function mergeDrilling(rows, innerOf){
   return out;
 }
 // интервал бурения, когда введён забой по суткам: часы каждой из операций делим по суткам пропорционально проходке
-function groupSplit(g, ops){
+function groupSplit(g){
   const ids = g.items.flatMap(i => under(i.id)), got = ids.filter(id => state.facts[id]?.hours > 0);
   if (!got.length || !state.meta.start) return null;
   const gs = TL[got[0]].start, ge = TL[got.at(-1)].end;
   if (gs == null || ge == null) return null;
   const parts = splitDays({start:gs, end:ge});
-  if (parts.length < 2) return null;
+  if (!parts.length) return null;
   const entries = {};
   got.forEach(id => Object.assign(entries, state.facts[id].days || {}));
-  if (!Object.keys(entries).length) return null;
   const info = drillInfo(got[0]);
   let prev = info.from != null ? info.from : (Number(lastDepth(g.items[0].id)) || null);
-  if (prev == null) return null;
   const gdep = state.groups?.[g.items[0].id]?.depth || 0;
-  const days = [];
-  for (let i = 0; i < parts.length; i++) {
-    const pt = parts[i], date = dateId(pt.k), e = entries[date] > 0 ? entries[date] : 0;
-    const end = e || (i === parts.length - 1 && gdep > prev ? gdep : 0);
-    if (!end) return null; // забой известен не за все сутки — делим по времени, как раньше
-    days.push({pt, date, e, drilled:Math.max(0, end - prev), bad:end < prev});
-    prev = end;
-  }
-  if (!(days.reduce((a, d) => a + d.drilled, 0) > 0)) return null;
-  return {ids:got, days, info};
+  const days = parts.map((pt, i) => {
+    const date = dateId(pt.k), e = entries[date] > 0 ? entries[date] : 0;
+    const end = e || (i === parts.length - 1 && prev != null && gdep > prev ? gdep : 0);
+    const drilled = end && prev != null ? Math.max(0, end - prev) : null, bad = end > 0 && prev != null && end < prev;
+    if (end) prev = end;
+    return {pt, date, e, drilled, bad, clock:(pt.b - pt.a) / 3600000};
+  });
+  // забой известен за все сутки — делим по проходке, иначе по времени суток
+  const byDepth = days.every(d => d.drilled != null) && days.reduce((a, d) => a + d.drilled, 0) > 0;
+  days.forEach(d => d.w = byDepth ? d.drilled : d.clock);
+  return {ids:got, days, info, byDepth, legacy:!Object.keys(entries).length, sumW:days.reduce((a, d) => a + d.w, 0)};
 }
 // часы одной операции по суткам: вручную введённые остаются, остаток делится пропорционально проходке
 function splitHours(f, gd){
   const ov = f.dayH || {}, has = d => ov[d.date] != null;
   const fixed = gd.days.reduce((a, d) => a + (has(d) ? ov[d.date] : 0), 0);
-  const free = gd.days.filter(d => !has(d)), ws = free.reduce((a, d) => a + d.drilled, 0), rest = Math.max(0, f.hours - fixed);
-  return gd.days.map(d => has(d) ? ov[d.date] : !free.length ? 0 : ws > 0 ? rest * d.drilled / ws : rest / free.length);
+  const free = gd.days.filter(d => !has(d)), ws = free.reduce((a, d) => a + d.w, 0), rest = Math.max(0, f.hours - fixed);
+  return gd.days.map(d => has(d) ? ov[d.date] : !free.length ? 0 : ws > 0 ? rest * d.w / ws : rest / free.length);
 }
 function daysData(){
   if (!state.meta.start) return [];
@@ -726,13 +725,16 @@ function daysData(){
       gd.days.forEach((dd, i) => {
         let d = map.get(dd.pt.k); if (!d) map.set(dd.pt.k, d = {key:dd.pt.k, rows:[]});
         const h = hs[i];
-        let m;
+        let m, dr = 0, known = false;
         if (mechOp) {
-          m = {date:dd.date, hours:h, e:dd.e, depthEnd:dd.e || null, drilled:dd.drilled, v:gd.info.v, vr:gd.info.vr, planH:gd.info.v ? dd.drilled / gd.info.v : null, bad:dd.bad};
+          dr = dd.drilled;
+          if (dr == null && gd.legacy && f.mode?.drilled) dr = f.mode.drilled * (gd.sumW > 0 ? dd.w / gd.sumW : 1); // старые записи: проходка одной цифрой
+          known = dr != null; dr = dr || 0;
+          m = {date:dd.date, hours:h, e:dd.e, depthEnd:dd.e || null, drilled:known ? dr : null, v:gd.info.v, vr:gd.info.vr, planH:known && gd.info.v ? dr / gd.info.v : null, bad:dd.bad};
           if (dd.e) depthEv.push({t:dd.pt.b, depth:dd.e});
         }
         d.rows.push({id:op.id, name:op.name, extra:!!op.extra, from:dd.pt.a, to:dd.pt.b, cutStart:dd.pt.cutStart, cutEnd:dd.pt.cutEnd, hours:h,
-          npv:f.hours > 0 ? npvH * h / f.hours : 0, types, mech:m, known:true, drilled:mechOp ? dd.drilled : 0, mode:f.mode, note:f.note,
+          npv:f.hours > 0 ? npvH * h / f.hours : 0, types, mech:m, known, drilled:dr, mode:f.mode, note:f.note,
           prop:true, date:dd.date, ov:f.dayH?.[dd.date] != null});
       });
       return;
@@ -870,21 +872,27 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const i = e.target;
   if (!i.classList?.contains('dh')) return;
-  const t = i.value.trim(), v = t === '' ? null : hours(t);
-  if (isNaN(v)) { alert('Впиши часы, например 1,5 или 1:30'); render(); return; }
-  let f = state.facts[i.dataset.op];
-  if (!f) { if (!(v > 0)) { render(); return; } f = state.facts[i.dataset.op] = {hours:0, done:true, depth:0, from:'', note:'', npv:[]}; } // операции ещё не было — появляется
-  if (v === null) { if (f.dayH) delete f.dayH[i.dataset.date]; }
-  else {
-    (f.dayH ??= {})[i.dataset.date] = v;
-    if (!(f.hours > 0)) f.hours = v; // раньше было 0: часы операции = введённые за сутки
-  }
-  if (f.dayH && !Object.keys(f.dayH).length) delete f.dayH;
+  const id = i.dataset.op, date = i.dataset.date, t = i.value.trim(), v = t === '' ? null : hours(t);
+  if (isNaN(v)) { ask('Впиши часы, например 1,5 или 1:30', 'Понятно', ''); render(); return; }
+  let f = state.facts[id];
+  if (v === null) { if (f) delete f.dayH; store(); render(); return; } // поле очищено: часы снова делятся по проходке
+  if (!f) f = state.facts[id] = {hours:0, done:true, depth:0, from:'', note:'', npv:[]}; // операции ещё не было — появляется
+  // часы этой операции по всем суткам сейчас; меняем только выбранные сутки, общее время = сумма по суткам
+  const dayH = {};
+  daysData().forEach(d => d.rows.forEach(r => { const p = r.merged && r.parts.find(p => p.id === id && p.prop); if (p) dayH[p.date] = p.hours; }));
+  dayH[date] = v;
+  f.dayH = dayH; f.hours = Math.round(Object.values(dayH).reduce((a, x) => a + x, 0) * 1e4) / 1e4;
   store(); render();
-  if (v !== null) setTimeout(() => check24(i.dataset.op, i.dataset.date), 0);
+  setTimeout(() => check24(id, date), 0);
 });
 // сумма часов суток не равна длине суток: предлагаем сместить недостающее или лишнее на будущие сутки (двигаем «бурение» интервала)
+let checking = false;
 async function check24(opId, date){
+  if (checking) return;
+  checking = true;
+  try { await check24run(opId, date); } finally { checking = false; }
+}
+async function check24run(opId, date){
   const list = daysData(), di = list.findIndex(d => dateId(d.key) === date);
   if (di < 0) return;
   const d = list[di], len = (nextDay(d.key) - d.key) / 3600000, diff = len - d.hours;
