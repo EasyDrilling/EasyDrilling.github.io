@@ -223,3 +223,11 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .dayh label{display:flex;align-items:center;gap:4px;font-size:12px}
 .dayh .dh{width:56px;min-height:30px;padding:2px 6px;text-align:right}
 .dayh .dh.ov{border-color:#2563eb;background:#eef3ff}
+
+.inl{display:flex;justify-content:flex-end;padding:0 12px 8px}
+.inl label{display:flex;align-items:center;gap:6px;font-size:12px;color:#445}
+.inl .ih{width:70px;min-height:32px;padding:2px 8px;text-align:right}
+.inl .ih.chg{border-color:#2563eb;background:#eef3ff}
+.modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.modal{background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+.modal p{margin:0 0 16px;line-height:1.45}
