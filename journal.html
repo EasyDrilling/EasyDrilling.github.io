@@ -122,6 +122,8 @@ function drilledOf(id){
   const f = state.facts[id];
   if (!f) return 0;
   if (!f.days || !Object.keys(f.days).length) return f.mode?.drilled || 0;
+  const g = groupOf(id), gd = g && groupSplit(g);
+  if (gd) return gd.days.reduce((a, d) => a + (d.drilled || 0), 0); // та же проходка по суткам, что и в сводке по дням
   return mechCalc(id, f, splitDays(TL[id])).reduce((a, m) => a + (m.drilled || 0), 0);
 }
 function mechFill(id, m, sumH){ // sumH — все часы бурения за сутки (бурение, наращивание, замер, промывка, проработка)
@@ -461,7 +463,7 @@ $('#closeAll').onclick = () => {
   else planOf().forEach((s, n) => openStages.delete(db.current + '#' + n));
   openId = null; render();
 };
-$('#vStages').onclick = () => { view = 'stages'; render(); };
+$('#vStages').onclick = () => { view = 'stages'; pendingH = {}; render(); };
 $('#vDays').onclick = () => { view = 'days'; openId = null; render(); };
 
 onBoth('click', e => {
@@ -472,7 +474,16 @@ onBoth('click', e => {
     openId = null; render();
   }
   else if (b.dataset.group) { expanded.has(b.dataset.group) ? expanded.delete(b.dataset.group) : expanded.add(b.dataset.group); pendingH = {}; openId = null; render(); }
-  else if (b.dataset.gclear) { if (confirm('Очистить забой и примечание бурения?')) { delete state.groups?.[b.dataset.gclear]; expanded.delete(db.current + b.dataset.gclear); openId = null; store(); render(); } }
+  else if (b.dataset.gclear) {
+    const first = b.dataset.gclear, grp = planOf().flatMap(s => s.items).find(i => i.group && i.items[0].id === first);
+    ask('Убрать запись по этому интервалу бурения? Часы, проходка, забой и примечания всех его операций обнулятся.', 'Убрать', 'Отмена').then(ok => {
+      if (!ok || !grp) return;
+      const ids = grp.items.flatMap(i => under(i.id));
+      ids.forEach(id => delete state.facts[id]);
+      state.extra = state.extra.filter(x => !ids.includes(x.id));
+      delete state.groups?.[first]; expanded.delete(db.current + first); pendingH = {}; openId = null; store(); render();
+    });
+  }
   else if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
   else if (b.dataset.npvAdd) b.form.querySelector('.npvs').insertAdjacentHTML('beforeend', npvRow());
   else if (b.dataset.npvDel) b.closest('.npv').remove();
@@ -691,9 +702,8 @@ function groupSplit(g){
     return {pt, date, e, drilled, bad, clock:(pt.b - pt.a) / 3600000};
   });
   // забой известен за все сутки — делим по проходке, иначе по времени суток
-  const byDepth = days.every(d => d.drilled != null) && days.reduce((a, d) => a + d.drilled, 0) > 0;
-  days.forEach(d => d.w = byDepth ? d.drilled : d.clock);
-  return {ids:got, days, info, byDepth, legacy:!Object.keys(entries).length, sumW:days.reduce((a, d) => a + d.w, 0)};
+  days.forEach(d => d.w = d.clock); // часы делятся по времени суток; проходка на них не влияет
+  return {ids:got, days, info, legacy:!Object.keys(entries).length, sumW:days.reduce((a, d) => a + d.w, 0)};
 }
 // часы одной операции по суткам: вручную введённые остаются, остаток делится пропорционально проходке
 function splitHours(f, gd){
@@ -840,11 +850,11 @@ async function copyText(t){
 }
 function renderDays(){
   const list = daysData();
-  const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени и идут сверху вниз</span></div>`;
+  const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени, новые сверху</span></div>`;
   if (!state.meta.start) { $('#days').innerHTML = set + '<div class="card">Чтобы разбить журнал на дни, впиши «Начало работ» наверху.</div>'; return; }
   if (!list.length) { $('#days').innerHTML = set + '<div class="card">Пока нет записей: после первой выполненной операции появятся сутки.</div><div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button></div>'; return; }
   if (!seenDays.has(db.current)) { seenDays.add(db.current); openDays.add(db.current + '@' + list.at(-1).key); } // последние сутки раскрыты
-  $('#days').innerHTML = set + list.map(dayCard).join('') + '<div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button></div>';
+  $('#days').innerHTML = set + '<div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button></div>' + list.slice().reverse().map(dayCard).join('');
 }
 $('#days').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -867,6 +877,7 @@ document.addEventListener('change', e => {
   f.days ??= {};
   if (v > 0) f.days[i.dataset.date] = v; else delete f.days[i.dataset.date];
   if (!Object.keys(f.days).length) delete f.days;
+  pendingH = {};
   store(); render();
 });
 document.addEventListener('change', e => {
@@ -878,10 +889,13 @@ document.addEventListener('change', e => {
   if (v === null) { if (f) delete f.dayH; store(); render(); return; } // поле очищено: часы снова делятся по проходке
   if (!f) f = state.facts[id] = {hours:0, done:true, depth:0, from:'', note:'', npv:[]}; // операции ещё не было — появляется
   // часы этой операции по всем суткам сейчас; меняем только выбранные сутки, общее время = сумма по суткам
-  const dayH = {};
-  daysData().forEach(d => d.rows.forEach(r => { const p = r.merged && r.parts.find(p => p.id === id && p.prop); if (p) dayH[p.date] = p.hours; }));
-  dayH[date] = v;
-  f.dayH = dayH; f.hours = Math.round(Object.values(dayH).reduce((a, x) => a + x, 0) * 1e4) / 1e4;
+  // остальные операции интервала фиксируем как есть, чтобы их значения по суткам не поплыли после сдвига цепочки
+  const all = {}, round = x => Math.round(x * 1e4) / 1e4;
+  daysData().forEach(d => d.rows.forEach(r => { if (!r.merged || !r.parts.some(p => p.id === id)) return;
+    r.parts.forEach(p => { if (p.prop && (p.id === id || state.facts[p.id]?.hours > 0)) (all[p.id] ??= {})[p.date] = p.hours; }); }));
+  (all[id] ??= {})[date] = v;
+  Object.entries(all).forEach(([pid, dh]) => { const pf = state.facts[pid]; if (!pf) return; pf.dayH = dh; pf.hours = round(Object.values(dh).reduce((a, x) => a + x, 0)); });
+  pendingH = {};
   store(); render();
   setTimeout(() => check24(id, date), 0);
 });
