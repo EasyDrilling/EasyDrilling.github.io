@@ -609,7 +609,7 @@ function mergeDrilling(rows, innerOf){
     const g = innerOf.get(r.id);
     if (!g) { out.push(r); return; }
     let m = by.get(g);
-    if (!m) { by.set(g, m = {merged:true, parts:[]}); out.push(m); }
+    if (!m) { by.set(g, m = {merged:true, parts:[], gid:g}); out.push(m); }
     m.parts.push(r);
   });
   out.forEach(m => {
@@ -704,6 +704,17 @@ function daysData(){
   const innerOf = new Map();
   groups.forEach(g => g.items.flatMap(i => under(i.id)).forEach(id => innerOf.set(id, g.items[0].id)));
   map.forEach(d => { d.rows = mergeDrilling(d.rows, innerOf); });
+  // в «Механическом бурении» всегда все операции интервала, даже с нулём часов: их тоже можно править
+  const order = new Map(allOps().map((o, i) => [o.id, i])), gById = new Map(groups.map(g => [g.items[0].id, g]));
+  map.forEach(d => d.rows.forEach(r => {
+    if (!r.merged) return;
+    const g = gById.get(r.gid), have = new Set(r.parts.map(p => p.id));
+    g.items.flatMap(i => under(i.id)).forEach(id => {
+      if (have.has(id)) return;
+      r.parts.push({id, name:NAMES[id], hours:0, zero:true, date:dateId(d.key), prop:r.prop, ov:false});
+    });
+    r.parts.sort((a, b) => order.get(a.id) - order.get(b.id));
+  }));
   const days = [...map.values()].sort((x, y) => x.key - y.key);
   let prev = 0;
   days.forEach(d => {
@@ -813,13 +824,14 @@ document.addEventListener('change', e => {
 document.addEventListener('change', e => {
   const i = e.target;
   if (!i.classList?.contains('dh')) return;
-  const f = state.facts[i.dataset.op]; if (!f) return;
-  const t = i.value.trim();
-  if (t === '') { if (f.dayH) delete f.dayH[i.dataset.date]; }
+  const t = i.value.trim(), v = t === '' ? null : hours(t);
+  if (isNaN(v)) { alert('Впиши часы, например 1,5 или 1:30'); render(); return; }
+  let f = state.facts[i.dataset.op];
+  if (!f) { if (!(v > 0)) { render(); return; } f = state.facts[i.dataset.op] = {hours:0, done:true, depth:0, from:'', note:'', npv:[]}; } // операции ещё не было — появляется
+  if (v === null) { if (f.dayH) delete f.dayH[i.dataset.date]; }
   else {
-    const v = hours(t);
-    if (isNaN(v)) { alert('Впиши часы, например 1,5 или 1:30'); render(); return; }
     (f.dayH ??= {})[i.dataset.date] = v;
+    if (!(f.hours > 0)) f.hours = v; // раньше было 0: часы операции = введённые за сутки
   }
   if (f.dayH && !Object.keys(f.dayH).length) delete f.dayH;
   store(); render();
