@@ -60,16 +60,15 @@ const MODES = ['Ротор', 'ВЗД', 'Ротор + ВЗД', 'Турбобур'
 const isMech = op => !op.extra && /^(механическое\s+)?бурение/i.test(op.name);
 const n2 = v => String(+(+v).toFixed(2)).replace('.', ',');
 const n1 = v => (+v).toFixed(1).replace('.', ',');
-function modeText(m, hrs){
+function modeText(m, hrs){ // кратко: G т; N об/мин; Q л/сек; P атм
   if (!m) return '';
   const p = [];
-  if (m.type) p.push(m.type);
-  if (m.wob) p.push('G ' + n2(m.wob) + ' т');
-  if (m.rpm) p.push(n2(m.rpm) + ' об/мин');
-  if (m.flow) p.push(n2(m.flow) + ' л/с');
-  if (m.press) p.push(n2(m.press) + ' МПа');
+  if (m.wob) p.push('G ' + n2(m.wob) + 'т');
+  if (m.rpm) p.push('N ' + n2(m.rpm) + 'об/мин');
+  if (m.flow) p.push('Q ' + n2(m.flow) + 'л/сек');
+  if (m.press) p.push('P ' + n2(m.press) + 'атм');
   if (m.drilled) p.push('проходка ' + n2(m.drilled) + ' м' + (hrs > 0 ? ' (' + n1(m.drilled / hrs) + ' м/ч)' : ''));
-  return p.join(' · ');
+  return p.join('; ');
 }
 // режим предыдущего бурения подсказывает значения для следующего (проходка не переносится)
 function lastMode(id){
@@ -296,12 +295,11 @@ function planLine(range, dated){
 }
 function modeBox(m, guessed){
   const v = x => m[x] ? n2(m[x]) : '';
-  return `<div class="modebox"><div class="small"><b>Режим бурения</b>${guessed && (m.type || m.wob || m.rpm) ? ' · подставлен из прошлой записи, проверь' : ''}</div><div class="grid">
-    <label>Способ<select name="mtype"><option value="">не указан</option>${MODES.map(t => `<option ${t === m.type ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <label>Нагрузка на долото, т<input name="wob" inputmode="decimal" value="${v('wob')}"></label>
-    <label>Обороты, об/мин<input name="rpm" inputmode="decimal" value="${v('rpm')}"></label>
-    <label>Расход, л/с<input name="flow" inputmode="decimal" value="${v('flow')}"></label>
-    <label>Давление, МПа<input name="press" inputmode="decimal" value="${v('press')}"></label>
+  return `<div class="modebox"><div class="small"><b>Режим бурения</b>${guessed && (m.wob || m.rpm) ? ' · подставлен из прошлой записи, проверь' : ''}</div><div class="grid">
+    <label>G, т<input name="wob" inputmode="decimal" value="${v('wob')}"></label>
+    <label>N, об/мин<input name="rpm" inputmode="decimal" value="${v('rpm')}"></label>
+    <label>Q, л/сек<input name="flow" inputmode="decimal" value="${v('flow')}"></label>
+    <label>P, атм<input name="press" inputmode="decimal" value="${v('press')}"></label>
     <label>Проходка, м<input name="drilled" inputmode="decimal" value="${v('drilled')}"></label></div></div>`;
 }
 // формы операций работают и в журнале, и в сводке по дням
@@ -316,6 +314,16 @@ function ask(msg, ok = 'Сохранить', no = 'Отмена'){
 }
 let pendingH = {}; // часы подопераций, введённые прямо на плашках и ещё не сохранённые
 const ihVal = (id, f) => pendingH[id] ?? (f ? fmt(f.hours) : '');
+function clearGroup(first, msg){
+  const grp = planOf().flatMap(s => s.items).find(i => i.group && i.items[0].id === first);
+  ask(msg, 'Убрать', 'Отмена').then(ok => {
+    if (!ok || !grp) return;
+    const ids = grp.items.flatMap(i => under(i.id));
+    ids.forEach(id => delete state.facts[id]);
+    state.extra = state.extra.filter(x => !ids.includes(x.id));
+    delete state.groups?.[first]; expanded.delete(db.current + first); pendingH = {}; openId = null; store(); render();
+  });
+}
 function onBoth(type, fn){ $('#journal').addEventListener(type, fn); $('#days').addEventListener(type, fn); }
 function formHtml(op, inner, f, simple){ // simple — форма в сводке по дням: «Применить» вместо выбора статуса
   const auto = clock(TL[op.id]?.start);
@@ -371,7 +379,7 @@ function groupCard(g, withExtra){
   const mechIds = g.items.flatMap(i => under(i.id)).filter(id => drilledOf(id) > 0);
   if (mechIds.length) {
     const m = mechIds.reduce((a, id) => a + drilledOf(id), 0), h = mechIds.reduce((a, id) => a + state.facts[id].hours, 0);
-    html += `<div class="note modeline">Проходка ${n2(m)} м · мех. скорость ${n1(m / h)} м/ч · ${esc([...new Set(mechIds.map(id => state.facts[id].mode?.type).filter(Boolean))].join(', ') || 'способ не указан')}</div>`;
+    html += `<div class="note modeline">Проходка ${n2(m)} м · мех. скорость ${n1(m / h)} м/ч</div>`;
   }
   if (expanded.has(key)) {
     html += `<div class="sub">${g.items.map(i => withExtra(i, true)).join('')}</div>`;
@@ -490,16 +498,8 @@ onBoth('click', e => {
     openId = null; render();
   }
   else if (b.dataset.group) { expanded.has(b.dataset.group) ? expanded.delete(b.dataset.group) : expanded.add(b.dataset.group); pendingH = {}; openId = null; render(); }
-  else if (b.dataset.gclear) {
-    const first = b.dataset.gclear, grp = planOf().flatMap(s => s.items).find(i => i.group && i.items[0].id === first);
-    ask('Убрать запись по этому интервалу бурения? Часы, проходка, забой и примечания всех его операций обнулятся.', 'Убрать', 'Отмена').then(ok => {
-      if (!ok || !grp) return;
-      const ids = grp.items.flatMap(i => under(i.id));
-      ids.forEach(id => delete state.facts[id]);
-      state.extra = state.extra.filter(x => !ids.includes(x.id));
-      delete state.groups?.[first]; expanded.delete(db.current + first); pendingH = {}; openId = null; store(); render();
-    });
-  }
+  else if (b.dataset.gclear) clearGroup(b.dataset.gclear, 'Убрать запись по этому интервалу бурения? Часы, проходка, забой и примечания всех его операций обнулятся.');
+  else if (b.dataset.gdel) clearGroup(b.dataset.gdel, 'Удалить операцию «Механическое бурение» целиком? Часы, проходка, забой и режимы всех её подопераций будут стёрты.');
   else if (b.dataset.open) { openId = openId === b.dataset.open ? null : b.dataset.open; render(); }
   else if (b.dataset.npvAdd) b.form.querySelector('.npvs').insertAdjacentHTML('beforeend', npvRow());
   else if (b.dataset.npvDel) b.closest('.npv').remove();
@@ -599,8 +599,8 @@ onBoth('submit', async e => {
   }
   if (npv.reduce((a, n) => a + n.hours, 0) > h + 0.005) { alert('НПВ больше, чем часы факта'); return; }
   let mode;
-  if (f.mtype) {
-    const m = {type:f.mtype.value, wob:metres(f.wob.value), rpm:metres(f.rpm.value), flow:metres(f.flow.value), press:metres(f.press.value), drilled:metres(f.drilled.value)};
+  if (f.wob) {
+    const m = {type:'', wob:metres(f.wob.value), rpm:metres(f.rpm.value), flow:metres(f.flow.value), press:metres(f.press.value), drilled:metres(f.drilled.value)};
     if (m.type || m.wob || m.rpm || m.flow || m.press || m.drilled) mode = m;
   }
   const old = state.facts[f.dataset.id];
@@ -614,7 +614,7 @@ onBoth('submit', async e => {
       keepDayH = undefined;
     }
   }
-  state.facts[f.dataset.id] = {days:old?.days, dayH:keepDayH, mode, npv, hours:h, done:!f.elements.work?.checked,
+  state.facts[f.dataset.id] = {days:old?.days, dayMode:old?.dayMode, dayH:keepDayH, mode, npv, hours:h, done:!f.elements.work?.checked,
     depth:metres(f.depth?.value || ''), from:f.dataset.pinned ? f.from.value : '', note:f.note.value.trim()};
   openId = null; store(); render();
 });
@@ -644,6 +644,7 @@ function clean(file){
   const facts = {};
   for (const [k, f] of Object.entries(file.facts)) facts[id(k)] = {
     hours:num(f.hours), done:!!f.done, depth:num(f.depth), from:norm(str(f.from)) || '', to:str(f.to), date:str(f.date), note:str(f.note),
+    dayMode:f.dayMode ? Object.fromEntries(Object.entries(f.dayMode).filter(([k]) => /^\d{4}-\d\d-\d\d$/.test(k)).map(([k, m]) => [k, {wob:num(m.wob), rpm:num(m.rpm), flow:num(m.flow), press:num(m.press)}])) : undefined,
     dayH:f.dayH ? Object.fromEntries(Object.entries(f.dayH).map(([k, v]) => [str(k), num(v)]).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && v >= 0)) : undefined,
     days:f.days ? Object.fromEntries(Object.entries(f.days).map(([k, v]) => [str(k), num(v)]).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && v > 0)) : undefined,
     mode:f.mode ? {type:MODES.includes(f.mode.type) ? f.mode.type : '', wob:num(f.mode.wob), rpm:num(f.mode.rpm), flow:num(f.mode.flow), press:num(f.mode.press), drilled:num(f.mode.drilled)} : undefined,
@@ -694,7 +695,7 @@ function mergeDrilling(rows, innerOf){
     p.forEach(r => breakdown.set(shortOp(r.name), (breakdown.get(shortOp(r.name)) || 0) + r.hours));
     Object.assign(m, {id:mr?.id, name:'Механическое бурение', extra:false, from:p[0].from, to:p.at(-1).to, cutStart:p[0].cutStart, cutEnd:p.at(-1).cutEnd,
       hours:sum('hours'), npv:sum('npv'), types:[...new Set(p.map(r => r.types).filter(Boolean))].join(', '), mech:mr?.mech,
-      known:p.some(r => r.known), prop:p.some(r => r.prop), drilled:sum('drilled'), mode:mr?.mode || p.find(r => r.mode)?.mode,
+      known:p.some(r => r.known), prop:p.some(r => r.prop), dmode:mr?.dmode, dmodeDef:mr?.dmodeDef, date:mr?.date, drilled:sum('drilled'), mode:mr?.mode || p.find(r => r.mode)?.mode,
       note:p.filter(r => r.note).map(r => shortOp(r.name) + ': ' + r.note).join('\n'), breakdown:[...breakdown]});
   });
   return out;
@@ -750,10 +751,12 @@ function daysData(){
     const gd = GS.get(op.id);
     if (gd) { // пропорционально проходке
       const hs = splitHours(f, gd), mechOp = isMech(op);
+      let pm = null; // режим предыдущих суток подсказывает значения следующим
       gd.days.forEach((dd, i) => {
         let d = map.get(dd.pt.k); if (!d) map.set(dd.pt.k, d = {key:dd.pt.k, rows:[]});
         const h = hs[i];
         let m, dr = 0, known = false;
+        const own = mechOp ? f.dayMode?.[dd.date] : undefined;
         if (mechOp) {
           dr = dd.drilled;
           if (dr == null && gd.legacy && f.mode?.drilled) dr = f.mode.drilled * (gd.sumW > 0 ? dd.w / gd.sumW : 1); // старые записи: проходка одной цифрой
@@ -762,8 +765,9 @@ function daysData(){
           if (dd.e) depthEv.push({t:dd.pt.b, depth:dd.e});
         }
         d.rows.push({id:op.id, name:op.name, extra:!!op.extra, from:dd.pt.a, to:dd.pt.b, cutStart:dd.pt.cutStart, cutEnd:dd.pt.cutEnd, hours:h,
-          npv:f.hours > 0 ? npvH * h / f.hours : 0, types, mech:m, known, drilled:dr, mode:f.mode, note:f.note,
+          npv:f.hours > 0 ? npvH * h / f.hours : 0, types, mech:m, known, drilled:dr, mode:mechOp ? (own || (f.dayMode ? undefined : f.mode)) : undefined, dmode:own, dmodeDef:mechOp ? (pm || f.mode) : undefined, note:f.note,
           prop:true, date:dd.date, ov:f.dayH?.[dd.date] != null});
+        if (own && (own.wob || own.rpm || own.flow || own.press)) pm = own;
       });
       return;
     }
@@ -814,6 +818,9 @@ function dayEdit(id){
   const multi = splitDays(TL[id]).length > 1;
   return (multi ? '<div class="small dhint">Операция идёт несколько суток: часы и время меняются у всей операции, не только за эти сутки.</div>' : '') + formHtml(op, !!groupOf(id), state.facts[id], true);
 }
+// режим бурения за сутки: G т; N об/мин; Q л/сек; P атм (серым — из прошлых суток)
+const DM = [['wob', 'G, т'], ['rpm', 'N, об/мин'], ['flow', 'Q, л/сек'], ['press', 'P, атм']];
+const modeDay = r => `<div class="dmode small"><b>Режим за сутки:</b> ${DM.map(([k, l]) => `<label>${l}<input class="dm" inputmode="decimal" autocomplete="off" data-op="${esc(r.id)}" data-date="${r.date}" data-k="${k}" value="${r.dmode?.[k] ? n2(r.dmode[k]) : ''}" placeholder="${r.dmodeDef?.[k] ? n2(r.dmodeDef[k]) : ''}"></label>`).join('')}</div>`;
 function dayCard(d){
   const key = db.current + '@' + d.key, isOpen = openDays.has(key), hasNpv = d.npv > 0.005;
   let html = `<section class="stage day ${hasNpv ? 'over' : 'work'} ${isOpen ? 'open' : ''}">
@@ -826,15 +833,15 @@ function dayCard(d){
   if (isOpen) {
     html += '<div class="dayrows">' + d.rows.map(r => {
       const md = rowMode(r), sub = [];
-      if (md) sub.push('Режим бурения: ' + esc(md));
+      if (md && !r.prop) sub.push('Режим бурения: ' + esc(md));
       if (r.cutStart) sub.push('продолжение с прошлых суток');
       if (r.cutEnd) sub.push('продолжается в следующие сутки');
       const ids = r.merged ? r.parts.map(p => p.id) : [r.id];
       return `<div class="dwrap"><div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
         <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${fmt(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
         ${r.prop ? `<div class="dayh small"><b>Часы за сутки:</b> ${r.parts.map(p => `<label>${esc(shortOp(p.name))}<input class="dh ${p.ov ? 'ov' : ''}" inputmode="decimal" autocomplete="off" title="${p.ov ? 'введено вручную' : 'считается по проходке'}" data-op="${esc(p.id)}" data-date="${p.date}" value="${fmt(p.hours)}"></label>`).join('')}</div>` : ''}
-        ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
-        <span class="ed">${r.merged ? r.parts.map(p => '<span class="pr">' + chip(p.id, esc(shortOp(p.name)) + ' ' + fmt(p.hours) + ' ч ✎') + delChip(p.id) + '</span>').join('') : '<span class="pr">' + chip(r.id, '✎') + delChip(r.id) + '</span>'}</span>
+        ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.mech && r.prop ? modeDay(r) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
+        <span class="ed">${r.merged ? `<span class="pr"><button type="button" class="chip del" title="Удалить операцию «Механическое бурение» целиком" aria-label="Удалить операцию" data-gdel="${esc(r.gid)}">🗑</button></span>` : '<span class="pr">' + chip(r.id, '✎') + delChip(r.id) + '</span>'}</span>
         <span class="h">${fmt(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
     }).join('') + '</div>';
     html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;
@@ -902,6 +909,18 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('change', e => {
   const i = e.target;
+  if (!i.classList?.contains('dm')) return;
+  const f = state.facts[i.dataset.op]; if (!f) return;
+  const t = i.value.trim().replace(',', '.'), v = t === '' ? 0 : Number(t);
+  if (isNaN(v) || v < 0) { render(); return; }
+  const dm = ((f.dayMode ??= {})[i.dataset.date] ??= {});
+  if (v > 0) dm[i.dataset.k] = v; else delete dm[i.dataset.k];
+  if (!Object.keys(dm).length) delete f.dayMode[i.dataset.date];
+  if (!Object.keys(f.dayMode).length) delete f.dayMode;
+  store(); render();
+});
+document.addEventListener('change', e => {
+  const i = e.target;
   if (!i.classList?.contains('dh')) return;
   const id = i.dataset.op, date = i.dataset.date, t = i.value.trim(), v = t === '' ? null : hours(t);
   if (isNaN(v)) { ask('Впиши часы, например 1,5 или 1:30', 'Понятно', ''); render(); return; }
@@ -926,11 +945,34 @@ async function check24(opId, date){
   checking = true;
   try { await check24run(opId, date); } finally { checking = false; }
 }
+// больше 24 часов в сутках: последние операции интервала просто переносятся на следующие сутки, без вопросов
+function autoOverflow(){
+  for (let guard = 0; guard < 80; guard++) {
+    const list = daysData(); let moved = false;
+    for (let di = 0; di < list.length - 1 && !moved; di++) {
+      const d = list[di], len = (nextDay(d.key) - d.key) / 3600000;
+      let left = d.hours - len;
+      if (left < 0.01) continue;
+      for (const row of d.rows.filter(r => r.merged).reverse()) { // с последнего интервала суток
+        for (const p of [...row.parts].reverse()) {
+          if (left < 0.005) break;
+          if (!(p.hours > 0) || !p.prop) continue;
+          const nxt = list.slice(di + 1).flatMap(x => x.rows.filter(r => r.merged && r.gid === row.gid)).flatMap(r => r.parts).find(q => q.id === p.id && q.prop);
+          if (!nxt) continue;
+          const t = Math.min(left, p.hours), f = state.facts[p.id]; f.dayH ??= {};
+          f.dayH[p.date] = p.hours - t; f.dayH[nxt.date] = nxt.hours + t; left -= t; moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+}
 async function check24run(opId, date){
+  autoOverflow(); store(); render();
   const list = daysData(), di = list.findIndex(d => dateId(d.key) === date);
   if (di < 0) return;
   const d = list[di], len = (nextDay(d.key) - d.key) / 3600000, diff = len - d.hours;
-  if (Math.abs(diff) < 0.05 || (diff > 0 && di === list.length - 1)) return; // последние сутки ещё идут
+  if (diff < 0.05 || di === list.length - 1) return; // лишнее уже перенесено; последние сутки ещё идут
   const row = d.rows.find(r => r.merged && r.parts.some(p => p.id === opId));
   const txt = diff > 0 ? `Не хватает ${fmt(diff)} ч. Сместить их с будущих суток?` : `Лишние ${fmt(-diff)} ч. Сместить их на будущие сутки?`;
   if (!(await ask(`В сутках ${day(d.key)} получилось ${fmt(d.hours)} ч вместо ${fmt(len)} ч. ${txt}`, 'Сместить', 'Оставить как есть'))) return;
