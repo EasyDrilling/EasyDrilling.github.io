@@ -63,6 +63,22 @@ function store(){
 function totals(plan){
   const sum = list => Math.round(list.reduce((a, i) => a + i.plan, 0) * 100) / 100;
   plan.forEach(s => { s.items.forEach(i => { if (i.group) i.plan = sum(i.items); }); s.total = sum(s.items); });
+  autoSpeed(plan);
+}
+// плановая механическая скорость интервала = (плановый забой − забой до бурения) / плановые часы механического бурения;
+// записывается в название интервала: «… (Мех. скор план 15м/ч)»
+function autoSpeed(plan){
+  let last = 0; // забой перед очередной операцией: плановый забой предыдущей операции или интервала
+  plan.forEach(s => s.items.forEach(i => {
+    if (!i.group) { if (i.depth > 0) last = i.depth; return; }
+    const mech = i.items.find(o => /^(механическое\s+)?бурение/i.test(o.name));
+    if (i.depth > last && mech && mech.plan > 0) {
+      const v = String(Math.round((i.depth - last) / mech.plan * 10) / 10).replace('.', ',');
+      const re = /(мех\.?\s*скор\w*\.?\s*план\w*\s*)[\d.,]+(\s*м\s*\/\s*ч)/i;
+      i.group = re.test(i.group) ? i.group.replace(re, `$1${v}$2`) : `${i.group.trim()} (Мех. скор план ${v}м/ч)`;
+    }
+    if (i.depth > 0) last = i.depth;
+  }));
 }
 // новые номера операций: n1, n2… (в пределах плана этой скважины)
 function nextIds(count){
@@ -94,14 +110,16 @@ function rekey(old, now){
 
 const at = p => Object.entries(p).map(([k, v]) => `data-${k}="${v}"`).join(' ');
 const ctrl = p => `<span class="ed-ctrl"><button type="button" data-act="up" ${at(p)} title="Выше">↑</button><button type="button" data-act="down" ${at(p)} title="Ниже">↓</button><button type="button" data-act="del" ${at(p)} title="Удалить">✕</button></span>`;
-const opHtml = (op, p, num) => `<div class="ed-op">
+const opHtml = (op, p, num, sub) => `<div class="ed-op">
   <span class="ed-n">${num}</span>
   <label class="ed-name">Операция<textarea rows="2" data-f="name" ${at(p)}>${esc(op.name)}</textarea></label>
-  <label class="ed-hrs">План, ч<input data-f="plan" inputmode="decimal" ${at(p)} value="${fmt(op.plan)}"></label>${ctrl(p)}</div>`;
+  <label class="ed-hrs">План, ч<input data-f="plan" inputmode="decimal" ${at(p)} value="${fmt(op.plan)}"></label>
+  ${sub ? '' : `<label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" ${at(p)} value="${op.depth > 0 ? String(op.depth).replace('.', ',') : ''}"></label>`}${ctrl(p)}</div>`;
 const groupHtml = (g, s, i) => `<div class="ed-group">
   <div class="ed-op"><span class="ed-n grp">${s + 1}.${i + 1}</span><label class="ed-name">Интервал бурения<textarea rows="2" data-f="group" data-s="${s}" data-i="${i}">${esc(g.group)}</textarea></label>
-   <span class="ed-static">план, ч<b data-gsum="${s}-${i}">${fmt(g.plan)}</b></span>${ctrl({s, i})}</div>
-  <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j}, `${s + 1}.${i + 1}.${j + 1}`)).join('')}
+   <span class="ed-static">план, ч<b data-gsum="${s}-${i}">${fmt(g.plan)}</b></span>
+   <label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" data-s="${s}" data-i="${i}" value="${g.depth > 0 ? String(g.depth).replace('.', ',') : ''}"></label>${ctrl({s, i})}</div>
+  <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j}, `${s + 1}.${i + 1}.${j + 1}`, true)).join('')}
    <div class="actions"><button type="button" data-act="addsub" data-s="${s}" data-i="${i}">+ Операция в интервале</button></div></div></div>`;
 function stageHtml(s, n){
   const isOpen = open.has(s), count = s.items.reduce((a, i) => a + (i.group ? i.items.length : 1), 0);
@@ -167,6 +185,10 @@ function refreshSums(){
   document.querySelectorAll('[data-sum]').forEach(el => el.textContent = fmt(w.plan[+el.dataset.sum].total));
   document.querySelectorAll('[data-gsum]').forEach(el => { const [s, i] = el.dataset.gsum.split('-'); el.textContent = fmt(w.plan[+s].items[+i].plan); });
   $('#total').textContent = fmt(w.plan.reduce((a, s) => a + s.total, 0));
+  document.querySelectorAll('textarea[data-f=group]').forEach(el => { // название интервала дополняется плановой скоростью
+    const t = w.plan[+el.dataset.s].items[+el.dataset.i].group;
+    if (el !== document.activeElement && el.value !== t) el.value = t;
+  });
 }
 function field(el){
   const d = el.dataset, w = well();
@@ -175,6 +197,10 @@ function field(el){
     const h = hours(el.value);
     if (isNaN(h)) { alert('Впиши часы, например 1,5 или 1:30'); el.value = fmt(obj.plan); return; }
     obj.plan = h; el.value = fmt(h);
+  } else if (d.f === 'depth') {
+    const t = el.value.trim().replace(',', '.'), v = t === '' ? 0 : Number(t);
+    if (isNaN(v) || v < 0) { alert('Забой пишется числом в метрах, например 330'); el.value = obj.depth > 0 ? String(obj.depth).replace('.', ',') : ''; return; }
+    obj.depth = v;
   } else {
     const t = el.value.trim();
     if (!t) { alert('Название не может быть пустым'); el.value = obj[d.f]; return; }
@@ -275,6 +301,7 @@ const GUIDE = [
   '2. Лист «План»: одна строка — одна операция. Операции идут сверху вниз в том порядке, в каком они выполняются.',
   '3. Колонка «Этап»: название этапа (Подготовительные работы, Секция 245 мм…). Можно писать только в первой строке этапа: пустая ячейка значит «как строкой выше».',
   '4. Колонка «Интервал бурения»: если операция входит в интервал бурения (механическое бурение, проработка, замер, наращивание, промывка), впиши название интервала в каждой строке этого интервала. Подряд идущие строки с одинаковым названием собираются в один интервал. У остальных операций колонку оставь пустой.',
+  '5а. Колонка «Забой, м»: плановый забой. У обычной операции — забой, на котором она выполняется; у интервала бурения — конечный забой (впиши его в строки интервала). Плановая механическая скорость считается сама и дописывается в название интервала. Можно оставить пустой.',
   '5. Колонка «План, ч»: плановые часы десятичным числом (1,5 или 24). Время вида 1:30 не пиши. Пустая ячейка считается нулём.',
   '6. Колонка «ID» заполняется при выгрузке из админ-панели. У новых операций оставь её пустой. Если правишь выгруженный файл и загружаешь обратно, ID не меняй: тогда записи факта по этим операциям сохранятся. Операции, которых нет в файле, удаляются из журнала вместе с фактом.',
   '7. Колонка «№» нужна только для удобства чтения, при загрузке она игнорируется.',
@@ -317,10 +344,10 @@ function buildBook(m, plan){
   // строки плана: одна операция — одна строка
   const rows = [];
   plan.forEach((s, n) => {
-    if (!s.items.length) rows.push({num:String(n + 1), si:n, stage:s.title, group:'', name:'', plan:null, id:''});
+    if (!s.items.length) rows.push({num:String(n + 1), si:n, stage:s.title, group:'', name:'', plan:null, depth:null, id:''});
     s.items.forEach((it, i) => {
-      if (it.group) it.items.forEach((x, j) => rows.push({num:`${n + 1}.${i + 1}.${j + 1}`, si:n, stage:s.title, group:it.group, name:x.name, plan:x.plan, id:x.id || ''}));
-      else rows.push({num:`${n + 1}.${i + 1}`, si:n, stage:s.title, group:'', name:it.name, plan:it.plan, id:it.id || ''});
+      if (it.group) it.items.forEach((x, j) => rows.push({num:`${n + 1}.${i + 1}.${j + 1}`, si:n, stage:s.title, group:it.group, name:x.name, plan:x.plan, depth:it.depth > 0 ? it.depth : null, id:x.id || ''}));
+      else rows.push({num:`${n + 1}.${i + 1}`, si:n, stage:s.title, group:'', name:it.name, plan:it.plan, depth:it.depth > 0 ? it.depth : null, id:it.id || ''});
     });
   });
 
@@ -344,9 +371,9 @@ function buildBook(m, plan){
   w1.getCell('C6').value = 'считается само'; w1.getCell('C6').font = font({italic:true, color:{argb:'FF667085'}});
 
   const w2 = wb.addWorksheet('План', {properties:{tabColor:{argb:'FF7C5CD6'}}, views:[{state:'frozen', ySplit:1}]});
-  w2.columns = [{width:8}, {width:28}, {width:34}, {width:70}, {width:11}, {width:10}];
+  w2.columns = [{width:8}, {width:28}, {width:34}, {width:70}, {width:11}, {width:12}, {width:10}];
   const head = w2.getRow(1);
-  ['№', 'Этап', 'Интервал бурения', 'Операция', 'План, ч', 'ID'].forEach((t, k) => {
+  ['№', 'Этап', 'Интервал бурения', 'Операция', 'План, ч', 'Забой, м', 'ID'].forEach((t, k) => {
     const c = head.getCell(k + 1);
     c.value = t; c.font = font({bold:true, color:{argb:'FFFFFFFF'}}); c.fill = fill('FF2563EB');
     c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; c.border = border;
@@ -354,11 +381,11 @@ function buildBook(m, plan){
   head.height = 24;
   rows.forEach((r, i) => {
     const row = w2.getRow(i + 2);
-    [r.num, r.stage, r.group || null, r.name || null, r.plan, r.id || null].forEach((v, k) => {
+    [r.num, r.stage, r.group || null, r.name || null, r.plan, r.depth, r.id || null].forEach((v, k) => {
       const c = row.getCell(k + 1);
       c.value = v; c.border = border;
-      c.font = font(k === 5 ? {size:9, color:{argb:'FF98A2B3'}} : k === 0 ? {color:{argb:'FF667085'}} : k === 1 ? {bold:true} : {});
-      c.alignment = {vertical:'top', wrapText:k >= 1 && k <= 3, horizontal:k === 4 ? 'right' : undefined};
+      c.font = font(k === 6 ? {size:9, color:{argb:'FF98A2B3'}} : k === 0 ? {color:{argb:'FF667085'}} : k === 1 ? {bold:true} : {});
+      c.alignment = {vertical:'top', wrapText:k >= 1 && k <= 3, horizontal:k === 4 || k === 5 ? 'right' : undefined};
       if (r.si % 2) c.fill = fill('FFF1F5FD');
       if (k === 2 && r.group) c.fill = fill('FFEFEAFD');
     });
@@ -366,7 +393,7 @@ function buildBook(m, plan){
   });
   for (let r = 2; r <= rows.length + 201; r++)
     w2.getCell('E' + r).dataValidation = {type:'decimal', operator:'greaterThanOrEqual', formulae:[0], allowBlank:true, showErrorMessage:true, errorTitle:'Плановые часы', error:'Впиши часы числом, например 1,5'};
-  w2.autoFilter = {from:'A1', to:'F' + (rows.length + 1)};
+  w2.autoFilter = {from:'A1', to:'G' + (rows.length + 1)};
   return wb;
 }
 async function saveBook(wb, name){
@@ -419,7 +446,7 @@ function parseBook(wb){
     wsP.getRow(r).eachCell((c, n) => {
       const k = nrm(txt(c));
       if (k === 'этап') cols.stage = n; else if (k.startsWith('интервал')) cols.group = n;
-      else if (k === 'операция') cols.op = n; else if (k.startsWith('план')) cols.plan = n; else if (k === 'id') cols.id = n;
+      else if (k === 'операция') cols.op = n; else if (k.startsWith('план')) cols.plan = n; else if (k.startsWith('забой')) cols.depth = n; else if (k === 'id') cols.id = n;
     });
     if (cols.op && cols.stage) { hr = r; col = cols; }
   }
@@ -436,10 +463,12 @@ function parseBook(wb){
     if (!name) { if (groupT || planT) errors.push(`Строка ${r}: нет названия операции`); continue; }
     const h = pc ? hoursOf(pc) : 0;
     if (isNaN(h) || h < 0) { errors.push(`Строка ${r}: плановые часы «${planT}» не распознаны`); continue; }
-    const op = {id:col.id ? txt(row.getCell(col.id)).toLowerCase() : '', name, depth:0, plan:Math.round(h * 100) / 100};
+    const dv = col.depth ? Number(txt(row.getCell(col.depth)).replace(',', '.')) : 0;
+    const op = {id:col.id ? txt(row.getCell(col.id)).toLowerCase() : '', name, depth:dv > 0 ? dv : 0, plan:Math.round(h * 100) / 100};
     if (groupT) {
       if (!grp || grp.group !== groupT) { grp = {group:groupT, depth:0, plan:0, items:[]}; st.items.push(grp); }
       grp.items.push(op);
+      grp.depth = Math.max(grp.depth, op.depth); op.depth = 0; // забой интервала — наибольший в его строках
     } else { grp = null; st.items.push(op); }
   }
   if (errors.length) throw new Error('В файле есть ошибки:\n' + errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\n…и ещё ${errors.length - 10}` : ''));

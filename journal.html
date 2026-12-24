@@ -131,7 +131,7 @@ function mechFill(id, m, sumH){ // sumH — все часы бурения за 
   if (m.drilled != null) c.push(`проходка <b>${n2(m.drilled)} м</b>`);
   if (m.planH != null) {
     const dv = m.hours - m.planH;
-    c.push(`план ${n2(m.planH)} ч (${n2(m.v)} м/ч)`, `факт ${n1(m.hours)} ч`, `<b class="${dv > 0.005 ? 'bad' : 'good'}">${dv < 0 ? '−' : '+'}${n2(Math.abs(dv))} ч</b>`);
+    c.push(`план ${fmt(m.planH)} ч (${n2(m.v)} м/ч)`, `факт ${fmt(m.hours)} ч`, `<b class="${dv > 0.005 ? 'bad' : 'good'}">${dv < 0 ? '−' : '+'}${fmt(Math.abs(dv))} ч</b>`);
   } else if (m.drilled != null && !m.v) c.push('в названии интервала нет плановой скорости (например «Мех. скор план 15м/ч»)');
   if (sumH && m.drilled != null && sumH > 0) c.push(`рейсовая ${n1(m.drilled / sumH)} м/ч` + (m.vr ? ` (план ${n2(m.vr)})` : ''));
   if (m.e > 0 && m.drilled == null) c.push('не знаю забой на начало: впиши его в прошлые сутки или в название интервала');
@@ -145,7 +145,7 @@ function mechDays(op, f){
   const parts = splitDays(tl);
   if (parts.length < 2 && !f.days) return '';
   const mc = mechCalc(op.id, f, parts);
-  return '<div class="subdays">' + parts.map((pt, i) => `<div class="mday"><div class="small"><b>${day(pt.k)}</b> · ${clock(pt.a)}–${pt.b === pt.edge && !dayLen() ? '24:00' : clock(pt.b)} · ${n1(mc[i].hours)} ч</div>${mechFill(op.id, mc[i])}</div>`).join('') + '</div>';
+  return '<div class="subdays">' + parts.map((pt, i) => `<div class="mday"><div class="small"><b>${day(pt.k)}</b> · ${clock(pt.a)}–${pt.b === pt.edge && !dayLen() ? '24:00' : clock(pt.b)} · ${fmt(mc[i].hours)} ч</div>${mechFill(op.id, mc[i])}</div>`).join('') + '</div>';
 }
 function store(){
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -166,8 +166,12 @@ function when(h){
 // часы -> «сутки (часы)»: 481,79 ч = 20,07 сут (481,8 ч); сутки до сотых, часы до десятых
 function dh(h){
   h = Math.abs(h);
-  return `${fmt(h / 24)}<small>сут</small><small class="hh">(${h.toFixed(1).replace('.', ',')} ч)</small>`;
+  return `${fmt(h / 24)}<small>сут</small><small class="hh">(${fmt(h)} ч)</small>`;
 }
+// забой: план из админ-панели и факт — две колонки
+const pd = v => v > 0 ? n2(v) : '—';
+const depCols = (plan, fact) => `<span class="num dep"><i>забой план</i>${pd(plan)}</span><span class="num dep"><i>забой факт</i>${fact > 0 ? n2(fact) : '—'}</span>`;
+const planDepthOf = s => Math.max(0, ...s.items.flatMap(i => i.group ? [i.depth || 0, ...i.items.map(o => o.depth || 0)] : [i.depth || 0]));
 function summary(){
   let plan = 0, fact = 0, dev = 0, depth = 0;
   const npv = {};
@@ -187,7 +191,7 @@ function summary(){
   $('#summary').innerHTML =
     cell('План', dh(plan)) + cell('Отработано', dh(fact)) +
     cell(dev > 0.005 ? 'Отставание' : 'Отклонение', (dev > 0.005 ? '+' : dev < -0.005 ? '−' : '') + dh(flat ? 0 : dev), dev > 0.005 ? 'bad' : dev < -0.005 ? 'good' : '') +
-    cell('Забой факт, м', depth || '—') +
+    cell('Забой план, м', pd(Math.max(0, ...planOf().map(planDepthOf)))) + cell('Забой факт, м', depth || '—') +
     cell('Окончание по плану', when(plan), 'date') + cell('Прогноз окончания', FORECAST ? day(FORECAST) + ' ' + clock(FORECAST) : '—', 'date') +
     cell('НПВ', dh(npvAll), npvAll ? 'bad' : '') +
     (Object.keys(npv).length ? `<div class="wide small">${NPV.filter(t => npv[t]).map(t => `${t} ${dh(npv[t])}`).join(' · ')}</div>` : '');
@@ -331,7 +335,7 @@ function row(op, inner){
     <span class="name"><span class="time">${f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
-    ${inner ? '' : `<span class="num"><i>забой</i>${esc(f?.depth || '—')}</span>`}</button>`;
+    ${inner ? '' : depCols(op.extra ? 0 : op.depth, f?.depth)}</button>`;
   if (inner) html += `<div class="inl"><label>Факт, ч<input class="ih ${pendingH[op.id] != null && pendingH[op.id].trim() !== (f ? fmt(f.hours) : '') ? 'chg' : ''}" data-id="${esc(op.id)}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(ihVal(op.id, f))}"></label></div>`;
   if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
   if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
@@ -352,7 +356,7 @@ function groupCard(g, withExtra){
     <span class="name"><span class="time">${facts.length ? whenLine(tl.start, end, tl.dated) : planLine(tl.plan && [tl.plan[0], TL[g.items.flatMap(i => under(i.id)).at(-1)].plan[1]], tl.dated)}</span>${esc(g.group)}</span>
     <span class="num"><i>план</i>${fmt(g.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${facts.length && !done ? 'в работе' : 'факт'}</i>${facts.length ? fmt(fact) : '—'}</span>
-    <span class="num"><i>забой</i>${esc(depth || '—')}</span></button>`;
+    ${depCols(g.depth, depth)}</button>`;
   if (saved?.note) html += `<div class="note">${esc(saved.note)}</div>`;
   const mechIds = g.items.flatMap(i => under(i.id)).filter(id => drilledOf(id) > 0);
   if (mechIds.length) {
@@ -403,7 +407,7 @@ function stageCard(s, n, withExtra){
      <span class="name"><span class="time">${period}</span><span class="stitle">${esc(s.title)}</span></span>
      <span class="num"><i>план</i>${fmt(plan)}</span>
      <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${got.length && !done ? 'в работе' : 'факт'}</i>${got.length ? fmt(fact) : '—'}</span>
-     <span class="num"><i>забой</i>${depth || '—'}</span></button>${npvHtml}`;
+     ${depCols(planDepthOf(s), depth)}</button>${npvHtml}`;
   if (isOpen) html += `<div class="line">${s.items.map(i => i.group ? groupCard(i, withExtra) : withExtra(i)).join('')}</div>`;
   return html + '</section>';
 }
@@ -549,7 +553,7 @@ onBoth('submit', async e => {
       changes.push([id, h]);
     }
     if (changes.length && grp && groupSplit(grp)?.days.length > 1 &&
-        !(await ask('Это механическое бурение идёт несколько суток. Новое время операций (' + changes.map(([id, h]) => (NAMES[id] || '').toLowerCase() + ' ' + n2(h) + ' ч').join(', ') + ') распределится по дням пропорционально проходке, а часы, введённые вручную в сутках, сбросятся. Сохранить?'))) return;
+        !(await ask('Это механическое бурение идёт несколько суток. Новое время операций (' + changes.map(([id, h]) => (NAMES[id] || '').toLowerCase() + ' ' + fmt(h) + ' ч').join(', ') + ') распределится по дням пропорционально проходке, а часы, введённые вручную в сутках, сбросятся. Сохранить?'))) return;
     changes.forEach(([id, h]) => {
       const cur = state.facts[id];
       if (cur) { cur.hours = h; delete cur.dayH; }
@@ -800,8 +804,8 @@ function dayCard(d){
   let html = `<section class="stage day ${hasNpv ? 'over' : 'work'} ${isOpen ? 'open' : ''}">
     <button type="button" class="head shead" data-day="${d.key}" aria-expanded="${isOpen}">
      <span class="name"><span class="time">${dayRange(d)}</span><span class="stitle">${day(d.key)}</span></span>
-     <span class="num"><i>часов</i>${n1(d.hours)}</span>
-     <span class="num ${hasNpv ? 'bad' : ''}"><i>НПВ</i>${hasNpv ? n1(d.npv) : '—'}</span>
+     <span class="num"><i>часов</i>${fmt(d.hours)}</span>
+     <span class="num ${hasNpv ? 'bad' : ''}"><i>НПВ</i>${hasNpv ? fmt(d.npv) : '—'}</span>
      <span class="num"><i>проходка</i>${d.pass > 0.005 ? n2(d.pass) : '—'}</span>
      <span class="num"><i>забой</i>${d.depth || '—'}</span></button>`;
   if (isOpen) {
@@ -812,11 +816,11 @@ function dayCard(d){
       if (r.cutEnd) sub.push('продолжается в следующие сутки');
       const ids = r.merged ? r.parts.map(p => p.id) : [r.id];
       return `<div class="dwrap"><div class="drow"><span class="t">${clock(r.from)}–${rowEnd(r, d)}</span>
-        <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${n1(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
-        ${r.prop ? `<div class="dayh small"><b>Часы за сутки:</b> ${r.parts.map(p => `<label>${esc(shortOp(p.name))}<input class="dh ${p.ov ? 'ov' : ''}" inputmode="decimal" autocomplete="off" title="${p.ov ? 'введено вручную' : 'считается по проходке'}" data-op="${esc(p.id)}" data-date="${p.date}" value="${n2(p.hours)}"></label>`).join('')}</div>` : ''}
+        <span class="n">${r.extra ? '⚠ ' : ''}${esc(r.name)}${r.npv > 0.005 ? ` <b class="bad">НПВ ${fmt(r.npv)} ч${r.types ? ' · ' + esc(r.types) : ''}</b>` : ''}
+        ${r.prop ? `<div class="dayh small"><b>Часы за сутки:</b> ${r.parts.map(p => `<label>${esc(shortOp(p.name))}<input class="dh ${p.ov ? 'ov' : ''}" inputmode="decimal" autocomplete="off" title="${p.ov ? 'введено вручную' : 'считается по проходке'}" data-op="${esc(p.id)}" data-date="${p.date}" value="${fmt(p.hours)}"></label>`).join('')}</div>` : ''}
         ${sub.length ? `<div class="small">${sub.join(' · ')}</div>` : ''}${r.mech ? mechFill(r.id, r.mech, r.merged ? r.hours : 0) : ''}${r.note ? `<div class="small note2">${esc(r.note)}</div>` : ''}</span>
-        <span class="ed">${r.merged ? r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + n1(p.hours) + ' ч ✎')).join('') : chip(r.id, '✎')}</span>
-        <span class="h">${n1(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
+        <span class="ed">${r.merged ? r.parts.map(p => chip(p.id, esc(shortOp(p.name)) + ' ' + fmt(p.hours) + ' ч ✎')).join('') : chip(r.id, '✎')}</span>
+        <span class="h">${fmt(r.hours)} ч</span></div>${ids.map(dayEdit).join('')}</div>`;
     }).join('') + '</div>';
     html += `<div class="dayfoot actions"><button type="button" data-copy="${d.key}">Скопировать сводку</button></div>`;
   }
@@ -827,14 +831,14 @@ function dayText(d){
   L.push(`Скважина №${m.well} · ${m.field}` + (m.client ? ` · ${m.client}` : ''));
   L.push(`Сутки ${day(d.key)} (${dayRange(d)})`);
   L.push(`Забой на конец суток: ${d.depth || '—'} м` + (d.pass > 0.005 ? `, проходка за сутки: ${n2(d.pass)} м` : ''));
-  L.push(`Отработано: ${n1(d.hours)} ч` + (d.npv > 0.005 ? `, из них НПВ: ${n1(d.npv)} ч` : ''), '');
+  L.push(`Отработано: ${fmt(d.hours)} ч` + (d.npv > 0.005 ? `, из них НПВ: ${fmt(d.npv)} ч` : ''), '');
   d.rows.forEach(r => {
-    let t = `${clock(r.from)}–${rowEnd(r, d)} ${r.name} (${n1(r.hours)} ч)`;
+    let t = `${clock(r.from)}–${rowEnd(r, d)} ${r.name} (${fmt(r.hours)} ч)`;
     const md = rowMode(r);
-    if (r.breakdown) t += `\n   в том числе: ${r.breakdown.map(([n, h]) => n + ' ' + n1(h) + ' ч').join(', ')}`;
+    if (r.breakdown) t += `\n   в том числе: ${r.breakdown.map(([n, h]) => n + ' ' + fmt(h) + ' ч').join(', ')}`;
     if (md) t += `\n   Режим бурения: ${md}`;
-    if (r.mech?.e > 0) t += `\n   Забой на конец суток: ${n2(r.mech.e)} м` + (r.mech.planH != null ? `; план на бурение ${n2(r.mech.planH)} ч (${n2(r.mech.v)} м/ч), факт ${n1(r.hours)} ч` : '');
-    if (r.npv > 0.005) t += `\n   НПВ ${n1(r.npv)} ч${r.types ? ' · ' + r.types : ''}`;
+    if (r.mech?.e > 0) t += `\n   Забой на конец суток: ${n2(r.mech.e)} м` + (r.mech.planH != null ? `; план на бурение ${fmt(r.mech.planH)} ч (${n2(r.mech.v)} м/ч), факт ${fmt(r.hours)} ч` : '');
+    if (r.npv > 0.005) t += `\n   НПВ ${fmt(r.npv)} ч${r.types ? ' · ' + r.types : ''}`;
     if (r.note) t += `\n   ${r.note}`;
     L.push(t);
   });
@@ -852,13 +856,14 @@ function renderDays(){
   const list = daysData();
   const set = `<div class="card dayset small"><span>Начало суток:</span><input id="dayStart" type="text" inputmode="numeric" maxlength="5" placeholder="00:00" autocomplete="off" value="${esc(state.meta.dayStart || '')}"><span>сутки считаются от этого времени, новые сверху</span></div>`;
   if (!state.meta.start) { $('#days').innerHTML = set + '<div class="card">Чтобы разбить журнал на дни, впиши «Начало работ» наверху.</div>'; return; }
-  if (!list.length) { $('#days').innerHTML = set + '<div class="card">Пока нет записей: после первой выполненной операции появятся сутки.</div><div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button></div>'; return; }
+  if (!list.length) { $('#days').innerHTML = set + '<div class="card">Пока нет записей: после первой выполненной операции появятся сутки.</div><div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button><button type="button" id="addOp">+ Добавить операцию из плана работ</button></div>'; return; }
   if (!seenDays.has(db.current)) { seenDays.add(db.current); openDays.add(db.current + '@' + list.at(-1).key); } // последние сутки раскрыты
-  $('#days').innerHTML = set + '<div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button></div>' + list.slice().reverse().map(dayCard).join('');
+  $('#days').innerHTML = set + '<div class="actions"><button type="button" id="addDay">+ Добавить сутки по плану</button><button type="button" id="addOp">+ Добавить операцию из плана работ</button></div>' + list.slice().reverse().map(dayCard).join('');
 }
 $('#days').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'addDay') addDay();
+  else if (b.id === 'addOp') addPlanOp();
   else if (b.dataset.day) {
     const key = db.current + '@' + b.dataset.day;
     openDays.has(key) ? openDays.delete(key) : openDays.add(key);
@@ -912,8 +917,8 @@ async function check24run(opId, date){
   const d = list[di], len = (nextDay(d.key) - d.key) / 3600000, diff = len - d.hours;
   if (Math.abs(diff) < 0.05 || (diff > 0 && di === list.length - 1)) return; // последние сутки ещё идут
   const row = d.rows.find(r => r.merged && r.parts.some(p => p.id === opId));
-  const txt = diff > 0 ? `Не хватает ${n1(diff)} ч. Сместить их с будущих суток?` : `Лишние ${n1(-diff)} ч. Сместить их на будущие сутки?`;
-  if (!(await ask(`В сутках ${day(d.key)} получилось ${n1(d.hours)} ч вместо ${n1(len)} ч. ${txt}`, 'Сместить', 'Оставить как есть'))) return;
+  const txt = diff > 0 ? `Не хватает ${fmt(diff)} ч. Сместить их с будущих суток?` : `Лишние ${fmt(-diff)} ч. Сместить их на будущие сутки?`;
+  if (!(await ask(`В сутках ${day(d.key)} получилось ${fmt(d.hours)} ч вместо ${fmt(len)} ч. ${txt}`, 'Сместить', 'Оставить как есть'))) return;
   const laterOf = c => list.slice(di + 1).map(x => x.rows.find(r => r.merged && r.gid === row.gid)?.parts.find(p => p.id === c.id)).filter(p => p && p.prop);
   const cands = row.parts.filter(p => p.id !== opId && state.facts[p.id]?.hours > 0 && laterOf(p).length)
     .sort((x, y) => diff > 0 ? laterOf(y).reduce((a, p) => a + p.hours, 0) - laterOf(x).reduce((a, p) => a + p.hours, 0) : y.hours - x.hours);
@@ -933,9 +938,36 @@ async function check24run(opId, date){
   }
   const cand = cands[0];
   store(); render();
-  if (moved < Math.abs(diff) - 0.05) await ask(`Сместить удалось только ${n1(moved)} ч из ${n1(Math.abs(diff))} ч: больше нет подходящих часов ${diff > 0 ? 'в будущих сутках' : 'в этих сутках'}.`, 'Понятно', '');
+  if (moved < Math.abs(diff) - 0.05) await ask(`Сместить удалось только ${fmt(moved)} ч из ${fmt(Math.abs(diff))} ч: больше нет подходящих часов ${diff > 0 ? 'в будущих сутках' : 'в этих сутках'}.`, 'Понятно', '');
 }
 // новые сутки: следующие по плану операции с плановым временем до конца суток
+// операция из плана, которой ещё нет в журнале: выбираем из списка, часы подставляются по плану
+function addPlanOp(){
+  if (!state.meta.start) { ask('Впиши «Начало работ» наверху.', 'Понятно', ''); return; }
+  const stages = planOf().map(st => ({title:st.title, ops:st.items.flatMap(i => i.group ? i.items.map(o => ({o, g:i.group})) : [{o:i, g:''}]).filter(x => !state.facts[x.o.id])})).filter(x => x.ops.length);
+  if (!stages.length) { ask('Все операции плана уже есть в журнале.', 'Понятно', ''); return; }
+  const byId = {}; stages.forEach(st => st.ops.forEach(x => byId[x.o.id] = x.o));
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal" role="dialog"><p><b>Операция из плана работ</b></p>
+    <label class="small">Операция<select id="poSel">${stages.map(st => `<optgroup label="${esc(st.title)}">${st.ops.map(x => `<option value="${esc(x.o.id)}">${esc((x.g ? clip(x.g, 30) + ' → ' : '') + x.o.name)} (план ${fmt(x.o.plan)} ч)</option>`).join('')}</optgroup>`).join('')}</select></label>
+    <label class="small">Факт, часов<input id="poH" inputmode="decimal" autocomplete="off"></label>
+    <div class="actions"><button type="button" class="main" data-a="1">Добавить</button><button type="button" data-a="0">Отмена</button></div></div>`;
+  const sel = bg.querySelector('#poSel'), hh = bg.querySelector('#poH');
+  const fill = () => { hh.value = fmt(byId[sel.value].plan); };
+  sel.onchange = fill; fill();
+  bg.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.a === '1') {
+      const h = hours(hh.value);
+      if (isNaN(h) || h <= 0) { hh.focus(); return; }
+      const id = sel.value;
+      state.facts[id] = {hours:h, done:true, depth:0, from:'', note:'', npv:[]};
+      bg.remove(); store(); render();
+      if (TL[id]?.start != null) { openDays.add(db.current + '@' + dayKey(TL[id].start)); render(); }
+    } else bg.remove();
+  };
+  document.body.appendChild(bg);
+}
 function addDay(){
   if (!state.meta.start) { alert('Впиши «Начало работ» наверху.'); return; }
   const ops = allOps(), last = ops.reduce((n, o, i) => state.facts[o.id] ? i : n, -1);

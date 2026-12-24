@@ -231,3 +231,8 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
 .modal{background:#fff;border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .modal p{margin:0 0 16px;line-height:1.45}
+
+.head .num.dep{width:74px}.head .num.dep i{white-space:normal;line-height:12px;min-height:16px}
+@media(max-width:700px){.head .num.dep{width:52px;font-size:13px}.head .num.dep i{font-size:10px}}
+.modal label{display:block;margin:0 0 12px}
+.modal select,.modal input{width:100%;margin-top:4px}
