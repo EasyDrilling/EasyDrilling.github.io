@@ -108,17 +108,27 @@ function rekey(old, now){
   if (g && old !== now && g[old]) { g[now] = g[old]; delete g[old]; }
 }
 
+// плановый забой, который операция «наследует» с последней операции выше, если свой не задан
+let DEFF = {};
+function inherited(plan){
+  const m = {}; let last = 0;
+  plan.forEach(s => s.items.forEach(i => {
+    if (i.group) { if (i.depth > 0) last = i.depth; m[i.items[0].id + '#g'] = last; }
+    else { m[i.id] = last; if (i.depth > 0) last = i.depth; }
+  }));
+  return m;
+}
 const at = p => Object.entries(p).map(([k, v]) => `data-${k}="${v}"`).join(' ');
 const ctrl = p => `<span class="ed-ctrl"><button type="button" data-act="up" ${at(p)} title="Выше">↑</button><button type="button" data-act="down" ${at(p)} title="Ниже">↓</button><button type="button" data-act="del" ${at(p)} title="Удалить">✕</button></span>`;
 const opHtml = (op, p, num, sub) => `<div class="ed-op">
   <span class="ed-n">${num}</span>
   <label class="ed-name">Операция<textarea rows="2" data-f="name" ${at(p)}>${esc(op.name)}</textarea></label>
   <label class="ed-hrs">План, ч<input data-f="plan" inputmode="decimal" ${at(p)} value="${fmt(op.plan)}"></label>
-  ${sub ? '' : `<label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" ${at(p)} value="${op.depth > 0 ? String(op.depth).replace('.', ',') : ''}"></label>`}${ctrl(p)}</div>`;
+  ${sub ? '' : `<label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" ${at(p)} value="${op.depth > 0 ? String(op.depth).replace('.', ',') : ''}" placeholder="${DEFF[op.id] > 0 ? String(DEFF[op.id]).replace('.', ',') : ''}" title="Если пусто, берётся забой последней операции выше"></label>`}${ctrl(p)}</div>`;
 const groupHtml = (g, s, i) => `<div class="ed-group">
   <div class="ed-op"><span class="ed-n grp">${s + 1}.${i + 1}</span><label class="ed-name">Интервал бурения<textarea rows="2" data-f="group" data-s="${s}" data-i="${i}">${esc(g.group)}</textarea></label>
    <span class="ed-static">план, ч<b data-gsum="${s}-${i}">${fmt(g.plan)}</b></span>
-   <label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" data-s="${s}" data-i="${i}" value="${g.depth > 0 ? String(g.depth).replace('.', ',') : ''}"></label>${ctrl({s, i})}</div>
+   <label class="ed-hrs">Плановый забой, м<input data-f="depth" inputmode="decimal" data-s="${s}" data-i="${i}" value="${g.depth > 0 ? String(g.depth).replace('.', ',') : ''}" placeholder="${DEFF[g.items[0].id + '#g'] > 0 ? String(DEFF[g.items[0].id + '#g']).replace('.', ',') : ''}"></label>${ctrl({s, i})}</div>
   <div class="ed-sub">${g.items.map((o, j) => opHtml(o, {s, i, j}, `${s + 1}.${i + 1}.${j + 1}`, true)).join('')}
    <div class="actions"><button type="button" data-act="addsub" data-s="${s}" data-i="${i}">+ Операция в интервале</button></div></div></div>`;
 function stageHtml(s, n){
@@ -167,7 +177,8 @@ function renderEditor(){
     ${fixed ? '' : '<button type="button" data-act="delwell">Удалить скважину</button>'}</div></div>`;
   if (!w.plan) html += `<div class="card"><b>План этой скважины зашит в страницу, поэтому здесь его не изменить.</b>
     <p class="small">Чтобы поменять этапы и операции, нажми «+ Новая скважина» и выбери её план в поле «План за основу».</p></div>`;
-  else html += `<h2>Этапы и операции <small>всего <span id="total">${fmt(w.plan.reduce((a, s) => a + s.total, 0))}</span> ч</small></h2>` +
+  else DEFF = inherited(w.plan);
+  if (w.plan) html += `<h2>Этапы и операции <small>всего <span id="total">${fmt(w.plan.reduce((a, s) => a + s.total, 0))}</span> ч</small></h2>` +
     `<div class="actions" style="margin:0 0 10px"><button type="button" data-act="openall">Развернуть все этапы</button><button type="button" data-act="closeall">Свернуть все</button></div>` +
     w.plan.map(stageHtml).join('') + '<div class="actions"><button type="button" class="main" data-act="addstage">+ Этап</button></div>';
   $('#editor').innerHTML = html;
@@ -234,13 +245,15 @@ function act(a, d){
   const s = d.s !== undefined ? +d.s : null, i = d.i !== undefined ? +d.i : null, j = d.j !== undefined ? +d.j : null;
   const stage = s === null ? null : w.plan[s];
   const group = i !== null && stage.items[i].group ? stage.items[i] : null;
+  // плановый забой новой операции берётся с последней операции выше (можно поменять)
+  const lastDepth = (upto) => { let last = 0; w.plan.forEach((st, n) => st.items.forEach((it, k) => { if (n < upto.s || (n === upto.s && k < upto.k)) { if (it.depth > 0) last = it.depth; } })); return last; };
   const blank = id => ({id, name:'Новая операция', depth:0, plan:0});
   if (a === 'addstage') { const st = {title:'Новый этап', total:0, items:[]}; w.plan.push(st); open.add(st); focus = {f:'title', s:w.plan.length - 1}; }
   else if (a === 'tog') open.has(stage) ? open.delete(stage) : open.add(stage);
-  else if (a === 'addop') { stage.items.push(blank(nextIds(1)[0])); open.add(stage); focus = {f:'name', s, i:stage.items.length - 1}; }
+  else if (a === 'addop') { const op = blank(nextIds(1)[0]); op.depth = lastDepth({s, k:stage.items.length}); stage.items.push(op); open.add(stage); focus = {f:'name', s, i:stage.items.length - 1}; }
   else if (a === 'addgroup') {
     const ids = nextIds(DRILL.length);
-    stage.items.push({group:'Бурение (интервал)', depth:0, plan:0, items:DRILL.map((name, k) => ({id:ids[k], name, depth:0, plan:0}))});
+    stage.items.push({group:'Бурение (интервал)', depth:lastDepth({s, k:stage.items.length}), plan:0, items:DRILL.map((name, k) => ({id:ids[k], name, depth:0, plan:0}))});
     open.add(stage); focus = {f:'group', s, i:stage.items.length - 1};
   }
   else if (a === 'addsub') { group.items.push(blank(nextIds(1)[0])); focus = {f:'name', s, i, j:group.items.length - 1}; }

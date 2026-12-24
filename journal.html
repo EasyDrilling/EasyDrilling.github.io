@@ -170,6 +170,15 @@ function dh(h){
 }
 // забой: план из админ-панели и факт — две колонки
 const pd = v => v > 0 ? n2(v) : '—';
+// плановый забой операции без своего значения берётся с последней операции выше
+function planDepths(){
+  const m = {}; let last = 0;
+  planOf().forEach(s => s.items.forEach(i => {
+    if (i.group) { if (i.depth > 0) last = i.depth; m[i.items[0].id + '#g'] = last; i.items.forEach(o => m[o.id] = last); }
+    else { if (i.depth > 0) last = i.depth; m[i.id] = last; }
+  }));
+  return m;
+}
 const depCols = (plan, fact) => `<span class="num dep"><i>забой план</i>${pd(plan)}</span><span class="num dep"><i>забой факт</i>${fact > 0 ? n2(fact) : '—'}</span>`;
 const planDepthOf = s => Math.max(0, ...s.items.flatMap(i => i.group ? [i.depth || 0, ...i.items.map(o => o.depth || 0)] : [i.depth || 0]));
 function summary(){
@@ -191,7 +200,7 @@ function summary(){
   $('#summary').innerHTML =
     cell('План', dh(plan)) + cell('Отработано', dh(fact)) +
     cell(dev > 0.005 ? 'Отставание' : 'Отклонение', (dev > 0.005 ? '+' : dev < -0.005 ? '−' : '') + dh(flat ? 0 : dev), dev > 0.005 ? 'bad' : dev < -0.005 ? 'good' : '') +
-    cell('Забой план, м', pd(Math.max(0, ...planOf().map(planDepthOf)))) + cell('Забой факт, м', depth || '—') +
+    cell('Забой план, м', pd(Math.max(0, ...Object.values(PD)))) + cell('Забой факт, м', depth || '—') +
     cell('Окончание по плану', when(plan), 'date') + cell('Прогноз окончания', FORECAST ? day(FORECAST) + ' ' + clock(FORECAST) : '—', 'date') +
     cell('НПВ', dh(npvAll), npvAll ? 'bad' : '') +
     (Object.keys(npv).length ? `<div class="wide small">${NPV.filter(t => npv[t]).map(t => `${t} ${dh(npv[t])}`).join(' · ')}</div>` : '');
@@ -326,6 +335,7 @@ function formHtml(op, inner, f, simple){ // simple — форма в сводк�
      <button class="main" value="keep">Применить</button>
      <label class="chk"><input type="checkbox" name="work" ${f && !f.done ? 'checked' : ''}> Ещё в работе</label>
      <button type="button" data-extra="${esc(op.id)}">+ Вне плана после этой</button>
+     ${f || op.extra ? `<button type="button" class="danger" data-del="${esc(op.id)}">Удалить операцию</button>` : ''}
     </div></form>`;
 }
 function row(op, inner){
@@ -335,7 +345,7 @@ function row(op, inner){
     <span class="name"><span class="time">${f ? whenLine(TL[op.id].start, TL[op.id].end, TL[op.id].dated) : planLine(TL[op.id].plan, TL[op.id].dated)}</span>${op.extra ? '⚠ ' : ''}${esc(op.name)}</span>
     <span class="num"><i>план</i>${op.extra ? '—' : fmt(op.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${f && !f.done ? 'в работе' : 'факт'}</i>${f ? fmt(f.hours) : '—'}</span>
-    ${inner ? '' : depCols(op.extra ? 0 : op.depth, f?.depth)}</button>`;
+    ${inner ? '' : depCols(op.extra ? 0 : PD[op.id], f?.depth)}</button>`;
   if (inner) html += `<div class="inl"><label>Факт, ч<input class="ih ${pendingH[op.id] != null && pendingH[op.id].trim() !== (f ? fmt(f.hours) : '') ? 'chg' : ''}" data-id="${esc(op.id)}" inputmode="decimal" autocomplete="off" placeholder="—" value="${esc(ihVal(op.id, f))}"></label></div>`;
   if (f?.note) html += `<div class="note">${esc(f.note)}</div>`;
   if (f?.mode) html += `<div class="note modeline">Режим бурения: ${esc(modeText(f.mode, f.hours))}</div>`;
@@ -356,7 +366,7 @@ function groupCard(g, withExtra){
     <span class="name"><span class="time">${facts.length ? whenLine(tl.start, end, tl.dated) : planLine(tl.plan && [tl.plan[0], TL[g.items.flatMap(i => under(i.id)).at(-1)].plan[1]], tl.dated)}</span>${esc(g.group)}</span>
     <span class="num"><i>план</i>${fmt(g.plan)}</span>
     <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${facts.length && !done ? 'в работе' : 'факт'}</i>${facts.length ? fmt(fact) : '—'}</span>
-    ${depCols(g.depth, depth)}</button>`;
+    ${depCols(PD[g.items[0].id + '#g'], depth)}</button>`;
   if (saved?.note) html += `<div class="note">${esc(saved.note)}</div>`;
   const mechIds = g.items.flatMap(i => under(i.id)).filter(id => drilledOf(id) > 0);
   if (mechIds.length) {
@@ -407,7 +417,7 @@ function stageCard(s, n, withExtra){
      <span class="name"><span class="time">${period}</span><span class="stitle">${esc(s.title)}</span></span>
      <span class="num"><i>план</i>${fmt(plan)}</span>
      <span class="num ${cls === 'over' ? 'bad' : ''}"><i>${got.length && !done ? 'в работе' : 'факт'}</i>${got.length ? fmt(fact) : '—'}</span>
-     ${depCols(planDepthOf(s), depth)}</button>${npvHtml}`;
+     ${depCols(Math.max(0, ...s.items.flatMap(i => i.group ? [PD[i.items[0].id + '#g']] : [PD[i.id]])), depth)}</button>${npvHtml}`;
   if (isOpen) html += `<div class="line">${s.items.map(i => i.group ? groupCard(i, withExtra) : withExtra(i)).join('')}</div>`;
   return html + '</section>';
 }
@@ -419,8 +429,10 @@ function autoOpen(){
   planOf().forEach((s, k) => { if (s.items.flatMap(i => i.group ? i.items : [i]).some(o => under(o.id).some(id => state.facts[id]))) n = k; });
   openStages.add(db.current + '#' + n);
 }
+let PD = {};
 function render(){
   TL = timeline();
+  PD = planDepths();
   autoOpen();
   const ops = allOps();
   NAMES = Object.fromEntries(ops.map(o => [o.id, o.name]));
@@ -498,15 +510,17 @@ onBoth('click', e => {
     const id = 'x' + Date.now();
     state.extra.push({id, after:b.dataset.extra, name}); openId = id; store(); render();
   } else if (b.dataset.del) {
-    const id = b.dataset.del;
-    if (!confirm('Точно убрать запись?')) return;
-    delete state.facts[id];
-    const x = state.extra.find(x => x.id === id);
-    if (x) { // следующие внеплановые переносим на место удалённой
-      state.extra.forEach(y => { if (y.after === id) y.after = x.after; });
-      state.extra = state.extra.filter(y => y !== x);
-    }
-    openId = null; store(); render();
+    const id = b.dataset.del, nm = NAMES[id] || 'операцию';
+    ask(`Удалить операцию «${clip(nm, 60)}»? Её часы, забой, НПВ и режим бурения будут стёрты.`, 'Удалить', 'Отмена').then(ok => {
+      if (!ok) return;
+      delete state.facts[id];
+      const x = state.extra.find(x => x.id === id);
+      if (x) { // следующие внеплановые переносим на место удалённой
+        state.extra.forEach(y => { if (y.after === id) y.after = x.after; });
+        state.extra = state.extra.filter(y => y !== x);
+      }
+      pendingH = {}; openId = null; store(); render();
+    });
   }
 });
 // недописанное время приводим к чч:мм, когда уходят из поля
