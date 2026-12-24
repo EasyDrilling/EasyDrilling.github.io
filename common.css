@@ -236,3 +236,8 @@ input:disabled{background:#eef1f5;color:#556;opacity:1}
 @media(max-width:700px){.head .num.dep{width:52px;font-size:13px}.head .num.dep i{font-size:10px}}
 .modal label{display:block;margin:0 0 12px}
 .modal select,.modal input{width:100%;margin-top:4px}
+
+.chip.del{padding:2px 8px;min-width:0}
+.modal.wide{max-width:560px}
+.modal select[size]{height:auto;min-height:220px}
+.pr{display:flex;gap:4px;justify-content:flex-end}
